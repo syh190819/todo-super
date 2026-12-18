@@ -58,6 +58,8 @@
   const params = new URLSearchParams(location.search);
   const API_BASE = (params.get('api') || '').replace(/\/$/, '');
   const API_TOKEN = params.get('token') || '';
+  // v2: 「全部」成为默认视图；旧版保存的 ts.view（可能是 today）不再沿用。
+  const VIEW_KEY = 'ts.view.v2';
 
   async function api(method, path, body) {
     const headers = { 'Content-Type': 'application/json' };
@@ -72,10 +74,11 @@
 
   // ------------------------------------------------------------ app state
   const state = {
-    view: params.get('view') || 'today',
+    view: params.get('view') || 'all',
     projectId: null,
     tag: null,
     search: '',
+    quickDraft: '',
     bootstrap: { projects: [], tasks: [], stats: null },
     tasks: [],
     projects: [],
@@ -108,6 +111,7 @@
 
   // ------------------------------------------------------------ bootstrap
   async function refresh(keepView = true) {
+    clearSearch(); // a manual refresh always returns to the unfiltered current view
     state.loading = true;
     state.error = '';
     render();
@@ -140,23 +144,30 @@
 
   // The server returns open tasks sorted by due/priority; views filter client-side
   // from the full open list, and fetch done/non-open via API when needed.
+  // Search is a view-scoped, case-insensitive filter over title / notes / tags /
+  // project name. It is applied identically to every view after that view's own filter.
+  function filterBySearch(list) {
+    const q = state.search.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((t) => {
+      const p = state.projects.find((x) => x.id === t.project_id);
+      return [t.title, t.notes, (t.tags || []).join(' '), p?.name || ''].some((v) => String(v || '').toLowerCase().includes(q));
+    });
+  }
+
   async function applyViewFilter() {
     const v = state.view;
     const today = todayStr();
     try {
       if (v === 'done') {
-        state.tasks = await api('GET', '/api/tasks?status=done&limit=200');
+        state.tasks = filterBySearch(await api('GET', '/api/tasks?status=done&limit=200'));
         return;
       }
       if (v === 'all' || v === 'cancelled') {
-        state.tasks = await api('GET', '/api/tasks?status=all');
+        state.tasks = filterBySearch(await api('GET', '/api/tasks?status=all'));
         return;
       }
       let list = state.bootstrap.tasks.slice();
-      if (state.search.trim()) {
-        const q = state.search.trim();
-        list = await api('GET', `/api/tasks?status=all&q=${enc(q)}`);
-      }
       if (v === 'today') {
         list = list.filter((t) => t.status === 'open' && ((t.due && (t.due < today || t.due === today)) || t.priority >= 3));
       } else if (v === 'inbox') {
@@ -182,7 +193,7 @@
       } else if (v === 'focus' || v === 'stats') {
         // use all open tasks for pickers
       }
-      state.tasks = list;
+      state.tasks = filterBySearch(list);
     } catch (e) {
       state.error = e.message || String(e);
     }
@@ -197,7 +208,7 @@
     done: ['已完成', '最近完成的任务'],
     project: ['清单', ''],
     tag: ['标签', ''],
-    quadrant: ['四象限', '艾森豪威尔矩阵：重要 / 紧急'],
+    quadrant: ['四象限', '艾森豪威尔矩阵（重要 = 重要程度为「高」或「紧急」）'],
     board: ['看板', '进行中 / 今日完成'],
     calendar: ['日历', '按日期查看任务'],
     focus: ['番茄钟', '专注计时，关联任务'],
@@ -247,10 +258,10 @@
     const projects = state.projects.filter((p) => !p.archived);
     $('#nav').innerHTML = `
       <div class="nav-group">
+        ${navItem('all', 'list', '全部', c.all)}
         ${navItem('today', 'calendarToday', '今日', c.today)}
         ${navItem('inbox', 'inbox', '收件箱', c.inbox)}
         ${navItem('planned', 'event', '计划', c.planned)}
-        ${navItem('all', 'list', '全部', c.all)}
         ${navItem('done', 'checkCircle', '已完成', c.done)}
       </div>
       <div class="nav-group">
@@ -285,9 +296,10 @@
     return { text: `${label}${t.due_time ? ' ' + t.due_time : ''}`, cls };
   }
 
-  function priorityBadge(p) {
-    if (!p) return '';
-    return `<span class="prio-flag p${p}">${['', '低', '中', '高', '急'][p] || ''}</span>`;
+  const PRIORITY_LABELS = ['不重要', '低', '中', '高', '紧急'];
+  function priorityBadge(p, taskId) {
+    const n = Math.max(0, Math.min(4, Number(p) || 0));
+    return `<select class="prio-flag p${n}" data-prio-task="${esc(taskId)}" data-prev="${n}" title="重要程度：${PRIORITY_LABELS[n]}（点击修改）" aria-label="重要程度">${PRIORITY_LABELS.map((label, i) => `<option value="${i}"${i === n ? ' selected' : ''}>${label}</option>`).join('')}</select>`;
   }
 
   function taskHTML(t, opts = {}) {
@@ -298,7 +310,7 @@
     return `<div class="task prio-${t.priority || 0} ${done ? 'done' : ''} ${cancelled ? 'done' : ''} ${state.selected === t.id ? 'selected' : ''}" data-task="${esc(t.id)}" draggable="${opts.draggable ? 'true' : 'false'}">
       <button class="check" data-act="toggle" title="${done ? '恢复' : '完成'}">${svgIcon('check')}</button>
       <div class="body">
-        <div class="title">${priorityBadge(t.priority)} ${esc(t.title)}</div>
+        <div class="title">${priorityBadge(t.priority, t.id)} ${esc(t.title)}</div>
         ${t.notes ? `<div class="notes">${esc(t.notes)}</div>` : ''}
         <div class="meta">
           ${p ? `<span class="proj"><i style="background:${esc(p.color || '#2f6fed')}"></i>${esc(p.name)}</span>` : ''}
@@ -349,11 +361,14 @@
     const input = $('#quick-input');
     const preview = $('#quick-preview');
     if (!input) return;
+    // Re-renders recreate the input element; the draft lives in state so text survives.
+    input.value = state.quickDraft;
     const runParse = async () => {
       const text = input.value.trim();
       if (!text) { preview.innerHTML = ''; lastParsed = null; return; }
       try {
         const d = await api('GET', `/api/parse?text=${enc(text)}`);
+        if (input.value.trim() !== text) return; // stale response from an older draft
         lastParsed = d;
         const chips = [];
         if (d.title && d.title !== text) chips.push(`<span class="chip">${svgIcon('edit')} ${esc(d.title)}</span>`);
@@ -366,12 +381,15 @@
         preview.innerHTML = chips.join('');
       } catch { /* ignore parse errors */ }
     };
-    input.addEventListener('input', () => { clearTimeout(parseTimer); parseTimer = setTimeout(runParse, 140); });
+    input.addEventListener('input', () => {
+      state.quickDraft = input.value;
+      clearTimeout(parseTimer); parseTimer = setTimeout(runParse, 140);
+    });
     input.addEventListener('keydown', async (e) => {
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); await submitQuickAdd(); }
     });
     $('#quick-add')?.addEventListener('click', submitQuickAdd);
-    setTimeout(() => input.focus(), 30);
+    if (input.value.trim()) runParse();
   }
 
   async function submitQuickAdd() {
@@ -406,6 +424,8 @@
         try { await api('PATCH', `/api/tasks/${enc(created.id)}`, { remind_before: 0 }); } catch {}
       }
       input.value = '';
+      state.quickDraft = '';
+      lastParsed = null;
       $('#quick-preview').innerHTML = '';
       toast(`已添加「${body.title}」`, {
         action: '撤销',
@@ -674,6 +694,12 @@
 
   // ------------------------------------------------------------ render
   function render() {
+    // Preserve what the user is typing in the quick-add box across re-renders
+    // (auto refresh, nav switches, completing a task, etc.).
+    const active = document.activeElement;
+    const keepQuickFocus = !!active && active.id === 'quick-input';
+    const selStart = keepQuickFocus ? active.selectionStart : null;
+    const selEnd = keepQuickFocus ? active.selectionEnd : null;
     renderNav();
     const vm = viewMeta();
     $('#view-title').textContent = vm.title;
@@ -692,52 +718,24 @@
       }
     })();
     content.innerHTML = html;
-    if (['today', 'inbox', 'planned', 'all', 'project', 'tag', 'done'].includes(state.view)) bindQuickAdd();
-    else if (['quadrant', 'board', 'calendar'].includes(state.view)) {
-      // quick add shared on these views too
-      const qi = $('#quick-input');
-      if (qi) bindQuickAddForExisting();
+    // Every view that shows the quick-add box (lists, board, calendar, quadrant) shares this wiring.
+    if ($('#quick-input')) {
+      bindQuickAdd();
+      if (keepQuickFocus) {
+        const qi = $('#quick-input');
+        qi.focus();
+        try { qi.setSelectionRange(selStart, selEnd); } catch {}
+      }
     }
     bindContentEvents();
-    renderModal();
-  }
-
-  // Quick add exists in quadrant/board/calendar too (same markup) but bindQuickAdd
-  // above only attaches for list views; handle the rest here.
-  function bindQuickAddForExisting() {
-    const input = $('#quick-input');
-    if (!input) return;
-    // Reuse bindQuickAdd by temporarily renaming? Simplest: duplicate minimal wiring.
-    const preview = $('#quick-preview');
-    let timer = null;
-    input.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(async () => {
-        const text = input.value.trim();
-        if (!text) { preview.innerHTML = ''; return; }
-        try {
-          const d = await api('GET', `/api/parse?text=${enc(text)}`);
-          const chips = [];
-          if (d.title && d.title !== text) chips.push(`<span class="chip">${svgIcon('edit')} ${esc(d.title)}</span>`);
-          if (d.due) chips.push(`<span class="chip">${svgIcon('clock')} ${esc(d.due)}${d.due_time ? ' ' + esc(d.due_time) : ''}</span>`);
-          if (d.priority) chips.push(`<span class="chip prio">${esc(['', '低', '中', '高', '急'][d.priority])}</span>`);
-          if (d.repeat) chips.push(`<span class="chip">${svgIcon('repeat')} ${esc(repeatLabel(d.repeat))}</span>`);
-          if (d.tags?.length) chips.push(...d.tags.map((x) => `<span class="chip tag">${esc(x)}</span>`));
-          if (d.estimate_min) chips.push(`<span class="chip">${svgIcon('hourglass')} ${fmtMin(d.estimate_min)}</span>`);
-          if (d.project) chips.push(`<span class="chip">${svgIcon('folder')} ${esc(d.project)}</span>`);
-          preview.innerHTML = chips.join('');
-        } catch {}
-      }, 140);
-    });
-    input.addEventListener('keydown', async (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); await submitQuickAdd(); } });
-    $('#quick-add')?.addEventListener('click', submitQuickAdd);
   }
 
   function bindContentEvents() {
     const content = $('#content');
     content.onclick = async (e) => {
-      const target = e.target.closest('button, [data-task], [data-tag], [data-pick], [data-dur], [data-add-day]');
+      const target = e.target.closest('button, select, [data-task], [data-tag], [data-pick], [data-dur], [data-add-day]');
       if (!target) return;
+      if (target.matches('select[data-prio-task]')) return; // handled by the change listener
       if (target.id === 'cal-prev' || target.id === 'cal-next' || target.id === 'cal-today') {
         const today = todayStr();
         let cur = state.calMonth || today.slice(0, 7);
@@ -763,7 +761,7 @@
         render();
         return;
       }
-      if (target.dataset.tag) { state.view = 'tag'; state.tag = target.dataset.tag; await applyViewFilter(); render(); return; }
+      if (target.dataset.tag) { clearSearch(); state.view = 'tag'; state.tag = target.dataset.tag; await applyViewFilter(); render(); return; }
       const taskEl = target.closest('[data-task]');
       if (!taskEl) return;
       const id = taskEl.dataset.task;
@@ -807,6 +805,20 @@
       // calendar event click -> edit
       if (state.view === 'calendar') { const t = state.tasks.find((x) => x.id === id); if (t) openModal(t); return; }
     };
+    content.onchange = async (e) => {
+      const sel = e.target.closest?.('select[data-prio-task]');
+      if (!sel) return;
+      const id = sel.dataset.prioTask;
+      const p = Math.max(0, Math.min(4, Number(sel.value) || 0));
+      try {
+        await api('PATCH', `/api/tasks/${enc(id)}`, { priority: p });
+        toast(`重要程度已设为「${PRIORITY_LABELS[p]}」`);
+        await reloadTasksOnly();
+      } catch (err) {
+        sel.value = sel.dataset.prev || '0';
+        toast(`修改失败：${err.message}`);
+      }
+    };
   }
 
   // ------------------------------------------------------------ modal (edit/create)
@@ -842,9 +854,9 @@
           <div class="field"><label>截止日期</label><input type="date" id="m-due" value="${esc(m.due)}" /></div>
           <div class="field"><label>时间</label><input type="time" id="m-time" value="${esc(m.due_time)}" /></div>
         </div>
-        <div class="field"><label>优先级</label>
+        <div class="field"><label>重要程度</label>
           <div class="prio-row">
-            ${[0, 1, 2, 3, 4].map((n) => `<button data-prio="${n}" class="${m.priority === n ? 'on' : ''}">${['无', '低', '中', '高', '急'][n]}</button>`).join('')}
+            ${PRIORITY_LABELS.map((label, n) => `<button type="button" data-prio="${n}" class="${m.priority === n ? 'on' : ''}">${label}</button>`).join('')}
           </div>
         </div>
         <div class="row2">
@@ -876,11 +888,29 @@
         </div>
       </div>
     </div>`;
+    // Keep the in-progress form in state on every keystroke, so re-rendering the
+    // dialog (e.g. clicking a priority button) can never discard typed text.
+    const syncForm = () => {
+      m.title = $('#m-title').value;
+      m.notes = $('#m-notes').value;
+      m.due = $('#m-due').value;
+      m.due_time = $('#m-time').value;
+      m.project_id = $('#m-project').value;
+      m.repeat = $('#m-repeat').value;
+      m.tags = $('#m-tags').value;
+      m.estimate_min = $('#m-est').value;
+      m.remind_before = $('#m-remind').value;
+      m.status = $('#m-status').value;
+    };
+    root.querySelectorAll('input, textarea, select').forEach((el) => {
+      el.addEventListener('input', syncForm);
+      el.addEventListener('change', syncForm);
+    });
     if (focusTitle) setTimeout(() => $('#m-title')?.focus(), 20);
     $('#modal-x').onclick = () => { state.modal = null; renderModal(); };
     $('#modal-mask').addEventListener('mousedown', (e) => { if (e.target.id === 'modal-mask') { state.modal = null; renderModal(); } });
     $('#m-cancel').onclick = () => { state.modal = null; renderModal(); };
-    root.querySelectorAll('[data-prio]').forEach((b) => b.onclick = () => { m.priority = Number(b.dataset.prio); renderModal(); });
+    root.querySelectorAll('[data-prio]').forEach((b) => b.onclick = () => { syncForm(); m.priority = Number(b.dataset.prio); renderModal(); });
     $('#m-del')?.addEventListener('click', async () => {
       const id = state.modal.task.id; state.modal = null; renderModal(); await deleteTask(id);
     });
@@ -1030,10 +1060,11 @@
   document.addEventListener('click', async (e) => {
     const nav = e.target.closest('[data-nav]');
     if (nav) {
+      clearSearch();
       state.view = nav.dataset.nav;
       if (state.view === 'project') state.projectId = nav.dataset.extra;
       if (state.view === 'tag') state.tag = nav.dataset.extra;
-      saveJSON('ts.view', { view: state.view, projectId: state.projectId, tag: state.tag });
+      saveJSON(VIEW_KEY, { view: state.view, projectId: state.projectId, tag: state.tag });
       await applyViewFilter();
       render();
       return;
@@ -1053,30 +1084,61 @@
   });
 
   // Desktop shell bridge (tao + wry). All guarded so the uTools build stays untouched.
-  if (window.__DESKTOP__) {
+    if (window.__DESKTOP__) {
     const stickyBtn = $('#btn-sticky');
     if (stickyBtn) stickyBtn.hidden = false;
     window.addEventListener('ts:quick-add', () => {
-      if (state.view !== 'today' && state.view !== 'inbox') {
-        state.view = 'today';
-        applyViewFilter().then(render).then(() => { $('#quick-input')?.focus(); });
-      } else {
-        $('#quick-input')?.focus();
+      clearSearch();
+      if (state.view !== 'all') {
+        state.view = 'all';
+        state.projectId = null;
+        state.tag = null;
+        saveJSON(VIEW_KEY, { view: state.view, projectId: state.projectId, tag: state.tag });
       }
+      applyViewFilter().then(render).then(() => { $('#quick-input')?.focus(); });
     });
     window.addEventListener('ts:goto', (e) => {
+      clearSearch();
       const v = e.detail || 'focus';
       state.view = v;
       applyViewFilter().then(render);
     });
-    window.addEventListener('ts:refresh', () => { reloadTasksOnly().catch(() => {}); });
+    // Desktop pushes ts:refresh when a reminder fires; never re-render underneath
+    // the field the user is currently typing in.
+    window.addEventListener('ts:refresh', () => { if (!isEditingField()) reloadTasksOnly().catch(() => {}); });
   }
 
   let searchTimer = null;
+  function syncSearchUI() {
+    const box = $('#search');
+    if (box && box.value !== state.search) box.value = state.search;
+    const clear = $('#search-clear');
+    if (clear) clear.hidden = !state.search;
+  }
+  function clearSearch() {
+    clearTimeout(searchTimer);
+    state.search = '';
+    syncSearchUI();
+  }
   $('#search').addEventListener('input', (e) => {
     state.search = e.target.value;
+    syncSearchUI();
     clearTimeout(searchTimer);
     searchTimer = setTimeout(async () => { await applyViewFilter(); render(); }, 200);
+  });
+  $('#search').addEventListener('keydown', async (e) => {
+    if (e.key === 'Escape' && state.search) {
+      e.preventDefault();
+      clearSearch();
+      await applyViewFilter();
+      render();
+    }
+  });
+  $('#search-clear').addEventListener('click', async () => {
+    clearSearch();
+    await applyViewFilter();
+    render();
+    $('#search')?.focus();
   });
 
   document.addEventListener('keydown', (e) => {
@@ -1088,6 +1150,7 @@
     if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); openModal(null); return; }
     // 1..5 switch main views
     if (!mod && !e.target.matches('input,textarea,select') && /^[1-5]$/.test(e.key)) {
+      clearSearch();
       state.view = ['today', 'inbox', 'planned', 'quadrant', 'focus'][Number(e.key) - 1];
       applyViewFilter().then(render);
     }
@@ -1105,19 +1168,36 @@
     if (persist) api('POST', '/api/meta', { key: 'theme', value: theme }).catch(() => {});
   }
 
+  function isEditingField() {
+    const a = document.activeElement;
+    if (!a) return false;
+    const field = a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable;
+    if (!field) return false;
+    // An empty, focused quick-add box is just a blinking caret; background refreshes
+    // keep its focus and are invisible. Once there is a draft, pause them entirely.
+    if (a.id === 'quick-input') return a.value.trim() !== '';
+    if (a.id === 'search') return false; // lives outside the re-rendered area
+    return true;
+  }
+  let composing = false;
+  document.addEventListener('compositionstart', () => { composing = true; }, true);
+  document.addEventListener('compositionend', () => { composing = false; }, true);
+
   // ------------------------------------------------------------ init
   (async function init() {
     applyTheme(localStorage.getItem('ts.theme') || 'light', true);
     try { const h = await api('GET', '/api/health'); $('#ver').textContent = 'v' + (h.version || ''); } catch {}
     try {
-      const sv = loadJSON('ts.view', null);
+      const sv = loadJSON(VIEW_KEY, null);
       if (!params.get('view') && sv?.view) { state.view = sv.view; state.projectId = sv.projectId || null; state.tag = sv.tag || null; }
+      try { localStorage.removeItem('ts.view'); } catch {} // drop the legacy saved view (old default was today)
     } catch {}
     await refresh();
+    $('#quick-input')?.focus();
     setInterval(tickFocus, 500);
     setInterval(async () => {
-      // light auto-refresh every 30s except while editing or in focus running
-      if (!state.modal && !document.hidden) { try { await reloadTasksOnly(); } catch {} }
+      // light auto-refresh every 30s; skip while a dialog is open or the user is typing
+      if (!state.modal && !document.hidden && !composing && !isEditingField()) { try { await reloadTasksOnly(); } catch {} }
     }, 30000);
     // Resume paused focus
     if (state.focus?.mode === 'break' && state.focus.running) state.focus.startedAt = Date.now();

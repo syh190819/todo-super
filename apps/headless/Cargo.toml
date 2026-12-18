@@ -1,0 +1,16 @@
+[package]
+name = "todosuper-server"
+version = "0.1.0"
+edition = "2021"
+description = "Headless TodoSuper backend: same SQLite data + HTTP API + embedded UI, no window. Used by the uTools plugin and by tests."
+
+[[bin]]
+name = "todosuper-server"
+path = "src/main.rs"
+
+[dependencies]
+todo-core = { path = "../../crates/todo-core" }
+serde_json = "1"
+tiny_http = "0.12"
+uuid = { version = "1", features = ["v4"] }
+dirs = "6"

@@ -57,24 +57,52 @@ pub fn parse(input: &str, today: NaiveDate) -> ParsedDraft {
         d.tags = tags;
     }
 
-    // 2. priority: !!! / !! / ! or ！
-    let mut prio = 0i64;
-    rest = strip_matches(rest, |s| {
-        let mut out = String::new();
-        for ch in s.chars() {
-            if ch == '!' || ch == '！' {
-                prio += 1;
-            } else {
-                out.push(ch);
+    // 2. priority: !低 !中 !高 !急 (full-width ！ too), or bare ! / !! / !!!
+    let chars: Vec<char> = rest.chars().collect();
+    let mut out = String::with_capacity(rest.len());
+    let mut kw_prio = 0i64;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '!' || c == '！' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() {
+                let p = match chars[j] {
+                    '低' => 1,
+                    '中' => 2,
+                    '高' => 3,
+                    '急' => 4,
+                    _ => 0,
+                };
+                if p > 0 {
+                    kw_prio = p;
+                    i = j + 1;
+                    continue;
+                }
             }
         }
-        out
-    });
+        out.push(c);
+        i += 1;
+    }
+    let bang = out.chars().filter(|c| *c == '!' || *c == '！').count() as i64;
+    rest = out
+        .chars()
+        .filter(|c| *c != '!' && *c != '！')
+        .collect::<String>()
+        .trim()
+        .to_string();
+    let prio = if kw_prio > 0 {
+        kw_prio
+    } else if bang > 0 {
+        (bang.min(3) + 1).min(4) // 1 bang = medium(2), 2 = high(3), 3+ = urgent(4)
+    } else {
+        0
+    };
     if prio > 0 {
-        d.priority = prio.min(3) + 1; // 1 bang = medium(2), 2 = high(3), 3+ = urgent(4)
-        if d.priority > 4 {
-            d.priority = 4;
-        }
+        d.priority = prio;
         d.hits.push(format!("优先级 {}", priority_label(d.priority)));
     }
 
@@ -556,4 +584,30 @@ fn cut(s: &str, byte_pos: usize, len: usize) -> String {
     out.push_str(&s[..byte_pos]);
     out.push_str(&s[(byte_pos + len).min(s.len())..]);
     out.trim().to_string()
+}
+
+#[cfg(test)]
+mod priority_tests {
+    use super::*;
+
+    fn day() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 18).unwrap()
+    }
+
+    #[test]
+    fn chinese_priority_keywords() {
+        for (kw, expected) in [("!低", 1), ("!中", 2), ("!高", 3), ("!急", 4), ("！急", 4)] {
+            let d = parse(&format!("交报告 {kw}"), day());
+            assert_eq!(d.priority, expected, "{kw}");
+            assert_eq!(d.title, "交报告", "{kw}");
+        }
+    }
+
+    #[test]
+    fn bare_bangs_still_work() {
+        assert_eq!(parse("交报告 !", day()).priority, 2);
+        assert_eq!(parse("交报告 !!", day()).priority, 3);
+        assert_eq!(parse("交报告 !!!", day()).priority, 4);
+        assert_eq!(parse("交报告", day()).priority, 0);
+    }
 }

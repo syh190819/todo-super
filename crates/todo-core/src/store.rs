@@ -21,10 +21,21 @@ pub struct Store {
 impl Store {
     /// Open (and migrate) the database at `path`.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        if let Some(dir) = path.as_ref().parent() {
-            std::fs::create_dir_all(dir)?;
+        let path = path.as_ref();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| {
+                Error::Io(std::io::Error::new(
+                    e.kind(),
+                    format!("无法创建数据目录 {}：{e}", dir.display()),
+                ))
+            })?;
         }
-        let conn = Connection::open(path)?;
+        let conn = Connection::open(path).map_err(|e| {
+            Error::Io(std::io::Error::new(
+                std::io::ErrorKind::Other,
+                format!("无法打开数据库 {}：{e}", path.display()),
+            ))
+        })?;
         Self::init(conn)
     }
 

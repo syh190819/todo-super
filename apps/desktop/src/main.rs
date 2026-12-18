@@ -13,7 +13,7 @@
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -45,6 +45,15 @@ const ICON_BYTES: &[u8] = include_bytes!("../../../assets/icon.ico");
 
 const TRAY_CB: u32 = wm::WM_APP + 1;
 const TRAY_TIMER_ID: usize = 1;
+const TRAY_RETRY_TIMER_ID: usize = 2;
+const TRAY_RETRY_MS: u32 = 3000;
+/// Message broadcast by Explorer when the taskbar (re)starts; the tray icon
+/// must be re-added after explorer.exe restarts or logs in late.
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+/// True while the tray icon is actually registered (it can be refused in a
+/// low-integrity / locked-down launch context). Closing the main window then
+/// quits instead of hiding, so the app can never become an invisible zombie.
+static TRAY_OK: AtomicBool = AtomicBool::new(false);
 const HOTKEY_QUICK_ADD: i32 = 1;
 const HOTKEY_FOCUS: i32 = 2;
 const HOTKEY_STICKY: i32 = 3;
@@ -67,17 +76,7 @@ struct TrayState {
     exe: PathBuf,
     hicon: wm::HICON,
     hwnd: fnd::HWND,
-}
-
-fn data_dir() -> PathBuf {
-    if let Ok(v) = std::env::var("TODO_SUPER_DATA_DIR") {
-        if !v.trim().is_empty() {
-            return PathBuf::from(v);
-        }
-    }
-    dirs::data_dir()
-        .map(|d| d.join("TodoSuper"))
-        .unwrap_or_else(|| PathBuf::from("TodoSuperData"))
+    tray_visible: bool,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -197,16 +196,22 @@ unsafe fn load_icon(path: &Path) -> wm::HICON {
     }
 }
 
-unsafe fn add_tray(hwnd: fnd::HWND, hicon: wm::HICON) {
+unsafe fn add_tray(hwnd: fnd::HWND, hicon: wm::HICON) -> bool {
     let mut nid: sh::NOTIFYICONDATAW = std::mem::zeroed();
     nid.cbSize = std::mem::size_of::<sh::NOTIFYICONDATAW>() as u32;
     nid.hWnd = hwnd;
     nid.uID = 1;
-    nid.uFlags = sh::NIF_MESSAGE | sh::NIF_ICON | sh::NIF_TIP | sh::NIF_SHOWTIP;
+    nid.uFlags = sh::NIF_MESSAGE | sh::NIF_ICON | sh::NIF_TIP;
     nid.uCallbackMessage = TRAY_CB;
     nid.hIcon = hicon;
     nid.szTip = fixed_utf16::<128>("TodoSuper");
-    sh::Shell_NotifyIconW(sh::NIM_ADD, &nid);
+    let ok = sh::Shell_NotifyIconW(sh::NIM_ADD, &nid) != 0;
+    if ok {
+        // Opt into modern (version 4) behaviour; harmless if unsupported.
+        nid.Anonymous.uVersion = 4;
+        sh::Shell_NotifyIconW(sh::NIM_SETVERSION, &nid);
+    }
+    ok
 }
 
 unsafe fn remove_tray(hwnd: fnd::HWND) {
@@ -398,7 +403,18 @@ unsafe extern "system" fn tray_proc(
             0
         }
         wm::WM_TIMER => {
-            if wparam == TRAY_TIMER_ID {
+            if wparam == TRAY_RETRY_TIMER_ID {
+                // Explorer may not be ready yet right after logon; keep trying
+                // until the icon has really been added.
+                let sp = wm::GetWindowLongPtrW(hwnd, wm::GWLP_USERDATA) as *mut TrayState;
+                if !sp.is_null() {
+                    let st = &mut *sp;
+                    if !st.tray_visible {
+                        st.tray_visible = add_tray(hwnd, st.hicon);
+                        TRAY_OK.store(st.tray_visible, Ordering::SeqCst);
+                    }
+                }
+            } else if wparam == TRAY_TIMER_ID {
                 let sp = wm::GetWindowLongPtrW(hwnd, wm::GWLP_USERDATA) as *const TrayState;
                 if !sp.is_null() {
                     let st = &*sp;
@@ -409,6 +425,10 @@ unsafe extern "system" fn tray_proc(
                         }
                         if !tasks.is_empty() {
                             let _ = st.proxy.send_event(UserEvent::RefreshUi);
+                            if !TRAY_OK.load(Ordering::SeqCst) {
+                                // Without a tray balloon, surface the reminder by showing the window.
+                                let _ = st.proxy.send_event(UserEvent::ShowMain { quick_add: false });
+                            }
                         }
                     }
                 }
@@ -424,7 +444,23 @@ unsafe extern "system" fn tray_proc(
             wm::PostQuitMessage(0);
             0
         }
-        _ => wm::DefWindowProcW(hwnd, msg, wparam, lparam),
+        _ => {
+            let tb = TASKBAR_CREATED.load(Ordering::Relaxed);
+            if tb != 0 && msg == tb {
+                // Taskbar restarted: re-register the icon.
+                let sp = wm::GetWindowLongPtrW(hwnd, wm::GWLP_USERDATA) as *mut TrayState;
+                if !sp.is_null() {
+                    let st = &mut *sp;
+                    st.tray_visible = add_tray(hwnd, st.hicon);
+                    TRAY_OK.store(st.tray_visible, Ordering::SeqCst);
+                    if !st.tray_visible {
+                        wm::SetTimer(hwnd, TRAY_RETRY_TIMER_ID, TRAY_RETRY_MS, None);
+                    }
+                }
+                return 0;
+            }
+            wm::DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
     }
 }
 
@@ -434,6 +470,7 @@ fn tray_thread(
     exe: PathBuf,
     icon_path: PathBuf,
     tray_hwnd: Arc<AtomicIsize>,
+    log_path: PathBuf,
 ) {
     unsafe {
         let hinst = ll::GetModuleHandleW(std::ptr::null());
@@ -461,8 +498,13 @@ fn tray_thread(
             exe,
             hicon,
             hwnd: std::ptr::null_mut(),
+            tray_visible: false,
         });
         let state_ptr = Box::into_raw(state);
+        TASKBAR_CREATED.store(
+            wm::RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
+            Ordering::Relaxed,
+        );
         let title = wide("TodoSuperTray");
         let hwnd = wm::CreateWindowExW(
             0,
@@ -481,8 +523,22 @@ fn tray_thread(
         if hwnd.is_null() {
             return;
         }
+        (*state_ptr).hwnd = hwnd;
         tray_hwnd.store(hwnd as isize, Ordering::SeqCst);
-        add_tray(hwnd, hicon);
+        (*state_ptr).tray_visible = add_tray(hwnd, hicon);
+        TRAY_OK.store((*state_ptr).tray_visible, Ordering::SeqCst);
+        log_line(
+            &log_path,
+            &format!(
+                "tray: hwnd=0x{:x} hicon_is_null={} added={} lasterr={}",
+                hwnd as usize,
+                hicon.is_null(),
+                (*state_ptr).tray_visible,
+                fnd::GetLastError()
+            ),
+        );
+        // Retry until the icon sticks (also covers a late-starting Explorer).
+        wm::SetTimer(hwnd, TRAY_RETRY_TIMER_ID, TRAY_RETRY_MS, None);
         wm::SetTimer(hwnd, TRAY_TIMER_ID, 15000, None);
         kbm::RegisterHotKey(
             hwnd,
@@ -518,10 +574,30 @@ fn main() {
         hidpi::SetProcessDpiAwarenessContext(hidpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
-    let dir = data_dir();
-    let _ = std::fs::create_dir_all(&dir);
+    // Pick the first writable data directory: roaming profile, local profile,
+    // next to the exe (portable), or temp. A locked-down roaming profile must
+    // never prevent the app from starting.
+    let dir = match todo_core::paths::resolve_data_dir() {
+        Ok(d) => d,
+        Err(e) => {
+            fatal(&format!("TodoSuper 无法启动：{e}"));
+            return;
+        }
+    };
     let log_path = dir.join("desktop.log");
     log_line(&log_path, "--- TodoSuper desktop starting ---");
+    if let Some(primary) = todo_core::paths::primary_data_dir() {
+        if primary != dir {
+            log_line(
+                &log_path,
+                &format!(
+                    "primary data dir {} is not writable; using {}",
+                    primary.display(),
+                    dir.display()
+                ),
+            );
+        }
+    }
 
     // single instance: bring the existing window forward and exit
     unsafe {
@@ -792,7 +868,10 @@ fn main() {
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("todo-super.exe"));
         let icon_path_t = icon_path.clone();
         let tray_hwnd_t = tray_hwnd.clone();
-        std::thread::spawn(move || tray_thread(store_t, proxy, exe, icon_path_t, tray_hwnd_t));
+        let log_tray = log_path.clone();
+        std::thread::spawn(move || {
+            tray_thread(store_t, proxy, exe, icon_path_t, tray_hwnd_t, log_tray)
+        });
     }
 
     let main_id = main_window.id();
@@ -811,7 +890,13 @@ fn main() {
             } => match event {
                 WindowEvent::CloseRequested => {
                     if window_id == main_id {
-                        main_window.set_visible(false);
+                        if TRAY_OK.load(Ordering::SeqCst) {
+                            main_window.set_visible(false);
+                        } else {
+                            // No tray icon (e.g. low-integrity sandbox launch): closing
+                            // must really quit, otherwise the app becomes unreachable.
+                            std::process::exit(0);
+                        }
                     } else if window_id == sticky_id {
                         sticky_window.set_visible(false);
                         sticky_visible = false;

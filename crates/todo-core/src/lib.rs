@@ -12,6 +12,7 @@ pub mod api;
 pub mod export;
 pub mod model;
 pub mod nl;
+pub mod paths;
 pub mod recur;
 pub mod store;
 
