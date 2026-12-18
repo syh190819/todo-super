@@ -1,0 +1,20 @@
+# build outputs
+/target
+/dist
+*.pdb
+
+# local runtime data / test data
+.smoke-data/
+.tmp/
+.cache/
+*.db
+*.db-wal
+*.db-shm
+
+# local tooling / machine-specific mirror config
+.cargo/
+.probe-tauri/
+notes/
+scripts/env.sh
+scripts/fetch_crates.py
+scripts/serve_mirror.py
