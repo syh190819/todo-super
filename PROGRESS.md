@@ -9,8 +9,8 @@ TodoSuper 的四个阶段目标（uTools 离线包、独立桌面 MCP+Skill、�
 ## 交付物（dist/ 不入 git，可重建）
 
 - `dist/TodoSuper-0.1.0.upxs`：官方 uTools 8.0.2 开发者工具构建的离线包（2,397,324 bytes，SHA-256 `efc1399987c2e2d5b212c4f95b1166e1e94c0409a2fb0a64604cf3aef6cee0ff`），已在真机「安装」并确认新的 `plugins/unsafe-6ebfd44c86a632de00f04ce2717ac190.asar` 包含 todo-super 插件。证据 `docs/utools-upxs-installed.png`，步骤与上架输入见 `docs/utools-offline-upxs.md`、`docs/utools-upxs-plugin-manifest.json`。
-- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、docs/MCP.md、skills/todosuper/SKILL.md 等）。
-- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
+- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、docs/MCP.md、skills/todosuper/SKILL.md 等；5,516,610 bytes，SHA-256 `9ac0ff3d0dfb9e75b122d9ebad42a422d36f60502bfcaf516fab3e36ddc334fd`）。
+- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`（5,518,719 bytes，SHA-256 `3722742aaae79264da8d273f74ca7da6bf535c5f52af548b32adaa995fc07e79`）。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
 - `dist/TodoSuper-utools-plugin-0.1.0.zip`：uTools 源码包（导入开发者工具用，不是 `.upxs`）。
 - 实际数值/哈希以当前 `dist/` 文件为准；重建会改变 zip 哈希，官方 `.upxs` 不是 `package.ps1` 重新生成的。
 
@@ -75,4 +75,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
 ## Git 基线
 
 - `b16327a` feat: ship local MCP + Skill and independent importance/urgency axes —— Phase 6 + 双轴已推送到 origin/main。
-- 安装器/自动更新/自启、文档和进度更新为本轮后续提交；最终提交号见 `git log --oneline -3`。远端 https://github.com/syh190819/todo-super 。`dist/` 与 `.tmp/` 被忽略，不推送安装包到 git。
+- `f68983f` feat: add Windows installer, verified auto-update, and startup support —— 本轮安装器/自动更新/自启、文档与进度更新，已推送到 origin/main（随后仅追加本条最终哈希记录）。远端 https://github.com/syh190819/todo-super 。`dist/` 与 `.tmp/` 被忽略，不推送安装包到 git。
