@@ -15,7 +15,7 @@ elseif (-not [IO.Path]::IsPathRooted($OutputDir)) { $OutputDir = Join-Path (Get-
 
 Push-Location $root
 try {
-  foreach ($pkg in @("todo-super", "todosuper-server")) {
+  foreach ($pkg in @("todo-super", "todosuper-server", "todosuper-mcp")) {
     Write-Host "[build] cargo build --release -p $pkg"
     & $Cargo build --release -p $pkg --quiet
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed for $pkg (exit code $LASTEXITCODE)" }
@@ -32,6 +32,10 @@ try {
 
   Copy-Item -Force (Join-Path $root "target\release\todo-super.exe") $desktopDir
   Copy-Item -Force (Join-Path $root "target\release\WebView2Loader.dll") $desktopDir
+  Copy-Item -Force (Join-Path $root "target\release\todosuper-mcp.exe") $desktopDir
+  New-Item -ItemType Directory -Force (Join-Path $desktopDir "skills\todosuper"), (Join-Path $desktopDir "docs") | Out-Null
+  Copy-Item -Force (Join-Path $root "skills\todosuper\SKILL.md") (Join-Path $desktopDir "skills\todosuper\SKILL.md")
+  Copy-Item -Force (Join-Path $root "docs\MCP.md") (Join-Path $desktopDir "docs\MCP.md")
   Copy-Item -Force (Join-Path $root "packaging\desktop-readme.txt") (Join-Path $desktopDir "README.txt")
 
   $zip = Join-Path $OutputDir "$name.zip"

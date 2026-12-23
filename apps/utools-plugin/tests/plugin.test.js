@@ -137,6 +137,22 @@ test('runtime: start, tools, reminders, shutdown against the real server', async
     assert.equal(base.completed_at ?? null, null, 'Option fields are omitted when empty');
   });
 
+  await t.test('importance and urgency are independent; invalid levels are rejected', async () => {
+    const out = await tool('todo_create', { title: '双轴验证', importance: 4, urgency: 1 });
+    const id = out.task.id;
+    assert.deepEqual([out.task.importance, out.task.urgency, out.task.priority], [4, 1, 4]);
+    const raised = await tool('todo_update', { id, urgency: 4 });
+    assert.deepEqual([raised.task.importance, raised.task.urgency, raised.task.priority], [4, 4, 4]);
+    const lowered = await tool('todo_update', { id, importance: 1 });
+    assert.deepEqual([lowered.task.importance, lowered.task.urgency, lowered.task.priority], [1, 4, 4]);
+    for (const bad of [{ importance: 5 }, { urgency: -1 }, { importance: 1.5 }, { urgency: 'high' }]) {
+      const err = await tool('todo_create', { title: '非法等级', ...bad });
+      assert.equal(err.ok, false);
+      assert.match(err.error, /importance|urgency/);
+    }
+    await tool('todo_delete', { id });
+  });
+
   await t.test('todo_get / todo_list / todo_search find the task', async () => {
     const got = await tool('todo_get', { id: base.id });
     assert.equal(got.id, base.id);
@@ -157,6 +173,8 @@ test('runtime: start, tools, reminders, shutdown against the real server', async
     assert.ok(out.task.id);
     assert.match(out.task.title, /测试报告/);
     assert.equal(out.task.priority, 4);
+    assert.equal(out.task.importance, 0, 'bare !急 feeds urgency only');
+    assert.equal(out.task.urgency, 4);
     assert.ok(out.parsed.due, 'due date parsed');
     assert.equal(out.task.due, out.parsed.due);
     assert.equal(out.task.due_time, '15:00');

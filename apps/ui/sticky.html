@@ -147,7 +147,7 @@
         const b = await api('GET', '/api/bootstrap');
         const today = todayStr();
         tasks = (b.tasks || []).filter((t) => t.status === 'open' && t.due && t.due <= today)
-          .sort((a, b2) => (a.due < b2.due ? -1 : a.due > b2.due ? 1 : (b2.priority || 0) - (a.priority || 0)));
+          .sort((a, b2) => (a.due < b2.due ? -1 : a.due > b2.due ? 1 : ((b2.importance || 0) - (a.importance || 0)) || ((b2.urgency || 0) - (a.urgency || 0))));
         render();
       } catch (e) {
         $('#list').innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
@@ -167,11 +167,13 @@
         const cls = t.due < today ? 'overdue' : 'today';
         const label = t.due < today ? `逾期 ${t.due}` : '今天';
         const time = t.due_time ? ` ${esc(t.due_time)}` : '';
+        const imp = ['未评估', '低', '中', '高', '核心'][Math.max(0, Math.min(4, Number(t.importance) || 0))];
+        const urg = ['不紧急', '可缓', '稍急', '紧急', '立即'][Math.max(0, Math.min(4, Number(t.urgency) || 0))];
         return `<div class="item" data-id="${esc(t.id)}">
           <div class="chk" data-act="done" title="完成"><svg class="ico-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></div>
           <div class="body">
             <div class="t">${esc(t.title)}</div>
-            <div class="meta"><span class="${cls}">${label}${time}</span>${(t.tags || []).map((x) => `<span>#${esc(x)}</span>`).join('')}</div>
+            <div class="meta"><span class="${cls}">${label}${time}</span><span>重·${imp}</span><span>急·${urg}</span>${(t.tags || []).map((x) => `<span>#${esc(x)}</span>`).join('')}</div>
           </div>
         </div>`;
       }).join('');
@@ -187,7 +189,8 @@
           title: (d.title || raw).trim(),
           due: d.due || todayStr(),
           due_time: d.due_time || null,
-          priority: d.priority || 0,
+          importance: d.importance || 0,
+          urgency: d.urgency || 0,
           tags: d.tags || [],
           repeat: d.repeat || null,
           estimate_min: d.estimate_min || null,

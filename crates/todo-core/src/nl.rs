@@ -10,7 +10,10 @@ pub struct ParsedDraft {
     pub title: String,
     pub due: Option<String>,
     pub due_time: Option<String>,
+    /// Legacy = max(importance, urgency), kept for old callers.
     pub priority: i64,
+    pub importance: i64,
+    pub urgency: i64,
     pub tags: Vec<String>,
     pub repeat: Option<String>,
     pub estimate_min: Option<i64>,
@@ -57,53 +60,24 @@ pub fn parse(input: &str, today: NaiveDate) -> ParsedDraft {
         d.tags = tags;
     }
 
-    // 2. priority: !低 !中 !高 !急 (full-width ！ too), or bare ! / !! / !!!
-    let chars: Vec<char> = rest.chars().collect();
-    let mut out = String::with_capacity(rest.len());
-    let mut kw_prio = 0i64;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '!' || c == '！' {
-            let mut j = i + 1;
-            while j < chars.len() && chars[j] == ' ' {
-                j += 1;
-            }
-            if j < chars.len() {
-                let p = match chars[j] {
-                    '低' => 1,
-                    '中' => 2,
-                    '高' => 3,
-                    '急' => 4,
-                    _ => 0,
-                };
-                if p > 0 {
-                    kw_prio = p;
-                    i = j + 1;
-                    continue;
-                }
-            }
-        }
-        out.push(c);
-        i += 1;
+    // 2. Two independent axes.
+    //    `?` = importance: bare ? / ?? / ??? -> 2 / 3 / 4 (中 / 高 / 核心),
+    //    or keywords ?低 ?中 ?高 ?核心.
+    //    `!` = urgency:   bare ! / !! / !!! -> 2 / 3 / 4 (稍急 / 紧急 / 立即),
+    //    or keywords !低 !中 !高 !急/!紧急. The old ! forms keep their numbers,
+    //    but now feed urgency only; `priority = max(importance, urgency)`.
+    let (after_imp, importance) = take_axis(&rest, '?');
+    rest = after_imp;
+    let (after_urg, urgency) = take_axis(&rest, '!');
+    rest = after_urg.trim().to_string();
+    d.importance = importance;
+    d.urgency = urgency;
+    d.priority = importance.max(urgency);
+    if importance > 0 {
+        d.hits.push(format!("重要程度 {}", axis_label(importance, true)));
     }
-    let bang = out.chars().filter(|c| *c == '!' || *c == '！').count() as i64;
-    rest = out
-        .chars()
-        .filter(|c| *c != '!' && *c != '！')
-        .collect::<String>()
-        .trim()
-        .to_string();
-    let prio = if kw_prio > 0 {
-        kw_prio
-    } else if bang > 0 {
-        (bang.min(3) + 1).min(4) // 1 bang = medium(2), 2 = high(3), 3+ = urgent(4)
-    } else {
-        0
-    };
-    if prio > 0 {
-        d.priority = prio;
-        d.hits.push(format!("优先级 {}", priority_label(d.priority)));
+    if urgency > 0 {
+        d.hits.push(format!("紧急程度 {}", axis_label(urgency, false)));
     }
 
     // 3. estimate: @30m / @2h / @90min
@@ -236,6 +210,73 @@ pub fn priority_label(p: i64) -> &'static str {
         1 => "低",
         _ => "无",
     }
+}
+
+pub fn axis_label(level: i64, importance: bool) -> &'static str {
+    if importance {
+        match level { 4 => "核心", 3 => "高", 2 => "中", 1 => "低", _ => "未评估" }
+    } else {
+        match level { 4 => "立即", 3 => "紧急", 2 => "稍急", 1 => "可缓", _ => "不紧急" }
+    }
+}
+
+/// Strip markers like `??`, `?高`, `!`, `!紧急` for one axis from free text.
+/// Runs followed by an unrelated non-space character (e.g. a URL query) stay
+/// in the title. Returns the cleaned text and the highest understood level.
+fn take_axis(input: &str, marker: char) -> (String, i64) {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut level = 0i64;
+    let mut i = 0;
+    let is_marker = |c: char| (marker == '?' && (c == '?' || c == '？')) || (marker == '!' && (c == '!' || c == '！'));
+    while i < chars.len() {
+        if !is_marker(chars[i]) {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < chars.len() && is_marker(chars[i]) { i += 1; }
+        let run = i - start;
+        let mut k = i;
+        while k < chars.len() && chars[k] == ' ' { k += 1; }
+        let mut kw = 0i64;
+        let mut end = k;
+        if k < chars.len() {
+            let c = chars[k];
+            let next = chars.get(k + 1).copied().unwrap_or('\0');
+            let (v, n) = if marker == '?' {
+                match c {
+                    '低' => (1, 1), '中' => (2, 1), '高' => (3, 1),
+                    '核' if next == '心' => (4, 2), _ => (0, 0),
+                }
+            } else {
+                match c {
+                    '低' => (1, 1), '中' => (2, 1), '高' => (3, 1), '急' => (4, 1),
+                    '紧' if next == '急' => (4, 2), _ => (0, 0),
+                }
+            };
+            if v > 0 { kw = v; end = k + n; }
+        }
+        // A bare `?` is only the importance shorthand when it is a separate
+        // token made of ASCII question marks (" ?", " ??", " ???"). Full-width
+        // `？` and question marks glued to a word are ordinary punctuation;
+        // explicit keywords such as `?高` / `？高` still work anywhere.
+        let bare_ok = i >= chars.len() || chars[i].is_whitespace();
+        let token_ok = start == 0 || chars[start - 1].is_whitespace();
+        if kw > 0 {
+            level = level.max(kw);
+            i = end;
+        } else if marker == '!' {
+            level = level.max((run as i64 + 1).min(4));
+        } else if marker == '?' && chars[start] == '?' && token_ok && bare_ok && run <= 3 {
+            level = level.max((run as i64 + 1).min(4));
+        } else {
+            // A longer question-mark run is ordinary punctuation unless it is a token.
+            for c in &chars[start..i] { out.push(*c); }
+        }
+    }
+    (out, level)
 }
 
 pub fn fmt_minutes(m: i64) -> String {
@@ -609,5 +650,38 @@ mod priority_tests {
         assert_eq!(parse("交报告 !!", day()).priority, 3);
         assert_eq!(parse("交报告 !!!", day()).priority, 4);
         assert_eq!(parse("交报告", day()).priority, 0);
+    }
+
+    #[test]
+    fn two_axes_parse_independently() {
+        let d = parse("写方案 ?高 !中", day());
+        assert_eq!((d.importance, d.urgency, d.priority), (3, 2, 3));
+        assert_eq!(d.title, "写方案");
+        assert!(d.hits.iter().any(|h| h.contains("重要程度 高")));
+        assert!(d.hits.iter().any(|h| h.contains("紧急程度 稍急")));
+
+        // A task can be urgent without being important, or important without being urgent.
+        let urgent_only = parse("回消息 ?低 !急", day());
+        assert_eq!((urgent_only.importance, urgent_only.urgency, urgent_only.priority), (1, 4, 4));
+        let important_only = parse("整理笔记 ?核心 !低", day());
+        assert_eq!((important_only.importance, important_only.urgency, important_only.priority), (4, 1, 4));
+
+        // Full-width keyword markers and bare ASCII runs are accepted.
+        let full = parse("交报告 ？高 ！急", day());
+        assert_eq!((full.importance, full.urgency), (3, 4));
+        assert_eq!(full.title, "交报告");
+        let bare = parse("实验 ??? !!", day());
+        assert_eq!((bare.importance, bare.urgency, bare.priority), (4, 3, 4));
+        assert_eq!(bare.title, "实验");
+    }
+
+    #[test]
+    fn question_punctuation_stays_in_the_title() {
+        for text in ["要做吗?", "要做吗？", "这个怎么做???", "真的吗？？"] {
+            let d = parse(text, day());
+            assert_eq!(d.importance, 0, "{text}");
+            assert_eq!(d.urgency, 0, "{text}");
+            assert_eq!(d.title, text, "{text}");
+        }
     }
 }

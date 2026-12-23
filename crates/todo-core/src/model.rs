@@ -69,8 +69,16 @@ pub struct Task {
     /// `HH:MM` local time, optional even when `due` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_time: Option<String>,
+    /// Legacy single-axis priority. Kept for clients written before the two-axis
+    /// model; always equals `importance.max(urgency)` on values read from the store.
     #[serde(default)]
     pub priority: i64,
+    /// How much the task matters, 0–4. Independent from urgency.
+    #[serde(default)]
+    pub importance: i64,
+    /// How soon the task must be handled, 0–4. Independent from importance.
+    #[serde(default)]
+    pub urgency: i64,
     #[serde(default)]
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,6 +177,8 @@ pub struct TaskPatch {
     #[serde(default, deserialize_with = "double_option")]
     pub due_time: Option<Option<String>>,
     pub priority: Option<i64>,
+    pub importance: Option<i64>,
+    pub urgency: Option<i64>,
     pub status: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     pub project_id: Option<Option<String>>,

@@ -10,6 +10,7 @@
 
 pub mod api;
 pub mod export;
+pub mod mcp;
 pub mod model;
 pub mod nl;
 pub mod paths;

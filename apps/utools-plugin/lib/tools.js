@@ -55,7 +55,8 @@ function pickTask(t) {
   if (!t || typeof t !== 'object') return t;
   return {
     id: t.id, title: t.title, notes: t.notes, due: t.due, due_time: t.due_time,
-    priority: t.priority, status: t.status, project_id: t.project_id, tags: t.tags,
+    priority: t.priority, importance: t.importance, urgency: t.urgency,
+    status: t.status, project_id: t.project_id, tags: t.tags,
     repeat: t.repeat, estimate_min: t.estimate_min, remind_before: t.remind_before,
     reminded: t.reminded, completed_at: t.completed_at,
   };
@@ -117,6 +118,14 @@ const handlers = {
       else body[key] = null;
     }
     body.priority = Number.isInteger(params.priority) ? params.priority : 0;
+    for (const key of ['importance', 'urgency']) {
+      if (Object.prototype.hasOwnProperty.call(params, key) && params[key] !== undefined) {
+        if (!Number.isInteger(params[key]) || params[key] < 0 || params[key] > 4) {
+          throw new Error(`${key} 必须是 0 到 4 的整数`);
+        }
+        body[key] = params[key];
+      }
+    }
     body.tags = Array.isArray(params.tags) ? params.tags.filter((x) => typeof x === 'string') : [];
     body.estimate_min = Number.isInteger(params.estimate_min) ? params.estimate_min : null;
     if (Number.isInteger(params.remind_before)) body.remind_before = params.remind_before;
@@ -147,6 +156,8 @@ const handlers = {
       due: draft.due || null,
       due_time: draft.due_time || null,
       priority: Number.isInteger(draft.priority) ? draft.priority : 0,
+      importance: Number.isInteger(draft.importance) ? draft.importance : 0,
+      urgency: Number.isInteger(draft.urgency) ? draft.urgency : 0,
       project_id: projectId,
       tags: Array.isArray(draft.tags) ? draft.tags : [],
       repeat: draft.repeat || null,
@@ -158,7 +169,8 @@ const handlers = {
       task: pickTask(task),
       parsed: {
         title: draft.title || raw, due: draft.due || null, due_time: draft.due_time || null,
-        priority: draft.priority || 0, tags: body.tags, repeat: body.repeat,
+        priority: draft.priority || 0, importance: draft.importance || 0, urgency: draft.urgency || 0,
+        tags: body.tags, repeat: body.repeat,
         estimate_min: body.estimate_min, project: draft.project || null, project_created: projectCreated,
       },
     };
@@ -167,7 +179,7 @@ const handlers = {
   async todo_update(params, client) {
     const id = requireString(params, 'id');
     const body = {};
-    for (const key of ['title', 'notes', 'due', 'due_time', 'priority', 'project_id', 'tags', 'repeat', 'estimate_min', 'remind_before', 'status']) {
+    for (const key of ['title', 'notes', 'due', 'due_time', 'priority', 'importance', 'urgency', 'project_id', 'tags', 'repeat', 'estimate_min', 'remind_before', 'status']) {
       if (Object.prototype.hasOwnProperty.call(params, key) && params[key] !== undefined) body[key] = params[key];
     }
     // title cannot be cleared and must stay non-empty.
@@ -187,6 +199,11 @@ const handlers = {
     }
     if (Object.prototype.hasOwnProperty.call(body, 'priority')) {
       if (!Number.isInteger(body.priority) || body.priority < 0 || body.priority > 4) throw new Error('priority 必须是 0 到 4 的整数');
+    }
+    for (const key of ['importance', 'urgency']) {
+      if (Object.prototype.hasOwnProperty.call(body, key) && (!Number.isInteger(body[key]) || body[key] < 0 || body[key] > 4)) {
+        throw new Error(`${key} 必须是 0 到 4 的整数`);
+      }
     }
     if (!Object.keys(body).length) throw new Error('没有提供要更新的字段');
     const task = await client.patch(`/api/tasks/${enc(id)}`, body);

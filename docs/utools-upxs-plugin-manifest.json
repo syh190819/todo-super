@@ -1,0 +1,362 @@
+{
+  "main": "index.html",
+  "logo": "logo.png",
+  "preload": "preload.js",
+  "pluginSetting": {
+    "single": true,
+    "height": 760
+  },
+  "features": [
+    {
+      "code": "todo",
+      "explain": "TodoSuper 待办清单：任务管理、番茄钟、悬浮便签",
+      "cmds": [
+        "TodoSuper",
+        "TodoSuper待办",
+        "待办清单",
+        "待办",
+        "todos"
+      ]
+    }
+  ],
+  "tools": {
+    "todo_list": {
+      "description": "列出 TodoSuper 中的任务。默认只返回未完成任务；可按清单、标签、截止日期、关键字或逾期状态过滤。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "cancelled",
+              "all"
+            ],
+            "description": "任务状态：open 未完成（默认）、done 已完成、cancelled 已取消、all 全部"
+          },
+          "project_id": {
+            "type": "string",
+            "description": "清单（项目）ID，可先调用 todo_projects 查询"
+          },
+          "tag": {
+            "type": "string",
+            "description": "标签名，不带 #"
+          },
+          "due_before": {
+            "type": "string",
+            "description": "截止日期上限，格式 YYYY-MM-DD（含当天）"
+          },
+          "due_on": {
+            "type": "string",
+            "description": "只看某天截止的任务，格式 YYYY-MM-DD"
+          },
+          "q": {
+            "type": "string",
+            "description": "标题或备注中的关键字"
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "true 时只返回已逾期且未完成的任务"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "最多返回条数，默认 100"
+          }
+        }
+      }
+    },
+    "todo_search": {
+      "description": "按关键字搜索 TodoSuper 任务（匹配标题与备注）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "搜索关键字"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "最多返回条数，默认 30"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    "todo_get": {
+      "description": "按任务 ID 读取一个任务的完整信息。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "任务 ID"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    "todo_create": {
+      "description": "用结构化字段新建一个任务。标题必填；日期用 YYYY-MM-DD，时间用 24 小时制 HH:MM。importance（重要程度）与 urgency（紧急程度）各自独立，取 0-4：重要程度 0 未评估、1 低、2 中、3 高、4 核心；紧急程度 0 不紧急、1 可缓、2 稍急、3 紧急、4 立即。按真实含义分别填写，不要用其中一个代替另一个。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "任务标题"
+          },
+          "notes": {
+            "type": "string",
+            "description": "备注"
+          },
+          "due": {
+            "type": "string",
+            "description": "截止日期 YYYY-MM-DD"
+          },
+          "due_time": {
+            "type": "string",
+            "description": "截止时间 HH:MM"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4,
+            "description": "兼容旧单轴：仅在未提供 importance/urgency 时把两轴设为该值（0-4）"
+          },
+          "project_id": {
+            "type": "string",
+            "description": "所属清单（项目）ID"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "标签列表"
+          },
+          "repeat": {
+            "type": "string",
+            "description": "重复规则：daily、weekly、monthly、yearly、weekdays，或 every:N:days / every:N:weeks / every:N:months"
+          },
+          "estimate_min": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "预计耗时（分钟）"
+          },
+          "remind_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "提前多少分钟提醒。给了 due_time 又省略本字段时默认 0（准时提醒）；不要提醒传 null"
+          },
+          "importance": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4,
+            "description": "重要程度：0 未评估、1 低、2 中、3 高、4 核心；与紧急程度独立"
+          },
+          "urgency": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4,
+            "description": "紧急程度：0 不紧急、1 可缓、2 稍急、3 紧急、4 立即；与重要程度独立"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    "todo_add": {
+      "description": "用一句自然语言快速添加任务，自动解析日期、时间、重要程度（?低 ?中 ?高 ?核心 或 ?/??/???）和独立的紧急程度（!低 !中 !高 !急 或 !/!!/!!!）、标签（#标签）、所属清单（+清单名，不存在会自动创建）、重复规则和预计耗时（@30m/@2h）。例如：“明天下午3点交方案 +工作 !高 #重要 @1h”。提醒时间不由自然语言解析，请用 todo_create 的 remind_before。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "自然语言描述的任务，如“明天下午3点交方案 +工作 !高 #重要 @1h”"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    "todo_update": {
+      "description": "修改任务的一个或多个字段。只传需要修改的字段；可空字段（due、due_time、project_id、tags、repeat、estimate_min、remind_before、notes）传 null 可清空。importance、urgency 是独立的 0-4 整数，可以只改一条；priority 是旧单轴字段，仅在本次未传 importance/urgency 时把两轴都设为该值。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "要修改的任务 ID"
+          },
+          "title": {
+            "type": "string",
+            "description": "新的标题"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "备注，null 清空"
+          },
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "截止日期 YYYY-MM-DD，null 清除"
+          },
+          "due_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "截止时间 HH:MM，null 清除"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4,
+            "description": "兼容旧单轴：仅在未提供 importance/urgency 时把两轴设为该值（0-4）"
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "移到指定清单，null 移出清单"
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "新的标签列表，null 清空"
+          },
+          "repeat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "重复规则：daily、weekly、monthly、yearly、weekdays 或 every:N:days|weeks|months；null 取消重复"
+          },
+          "estimate_min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "预计耗时（分钟），null 清除"
+          },
+          "remind_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "提前多少分钟提醒，null 取消提醒"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "cancelled"
+            ],
+            "description": "任务状态；标记完成通常优先用 todo_complete"
+          },
+          "importance": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4,
+            "description": "重要程度：0 未评估、1 低、2 中、3 高、4 核心；与紧急程度独立"
+          },
+          "urgency": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4,
+            "description": "紧急程度：0 不紧急、1 可缓、2 稍急、3 紧急、4 立即；与重要程度独立"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    "todo_complete": {
+      "description": "把一个任务标记为完成。如果任务设置了重复规则，会自动生成下一次任务。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "任务 ID"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    "todo_reopen": {
+      "description": "把已完成或已取消的任务重新打开为未完成。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "任务 ID"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    "todo_delete": {
+      "description": "永久删除一个任务（不可恢复）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "任务 ID"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    "todo_stats": {
+      "description": "获取 TodoSuper 的待办统计：完成数、待办数、逾期数、今日完成、专注时长等。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "todo_projects": {
+      "description": "列出 TodoSuper 的所有清单（项目）及其 ID，用于过滤或创建任务时指定 project_id。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+}

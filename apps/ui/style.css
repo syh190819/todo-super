@@ -174,6 +174,29 @@ button { cursor: pointer; }
 .prio-flag.p2 { color: #b45309; background: rgba(245, 158, 11, .15); }
 .prio-flag.p3 { color: var(--p3); background: rgba(239, 68, 68, .12); }
 .prio-flag.p4 { color: var(--p4); background: rgba(185, 28, 28, .15); }
+/* Two independent axes shown side by side: importance is violet, urgency is orange/red. */
+.task .axis-flag {
+  appearance: none; -webkit-appearance: none; font-size: 11px; font-weight: 700; line-height: 17px;
+  padding: 1px 4px; border-radius: 4px; border: 0; margin-right: 3px; cursor: pointer;
+  vertical-align: 1px; max-width: 76px; text-overflow: ellipsis; font-family: inherit;
+}
+.task .axis-flag:hover, .task .axis-flag:focus-visible { outline: 1px solid currentColor; }
+.task .axis-flag option { color: #111; background: #fff; }
+.axis-flag.a0 { color: var(--muted); background: rgba(125, 125, 125, .12); opacity: .72; }
+.axis-flag.imp.a1 { color: #3b82f6; background: rgba(59, 130, 246, .12); }
+.axis-flag.imp.a2 { color: #6366f1; background: rgba(99, 102, 241, .14); }
+.axis-flag.imp.a3 { color: #7c3aed; background: rgba(124, 58, 237, .15); }
+.axis-flag.imp.a4 { color: #5b21b6; background: rgba(91, 33, 182, .18); }
+.axis-flag.urg.a1 { color: #0d9488; background: rgba(13, 148, 136, .12); }
+.axis-flag.urg.a2 { color: #0891b2; background: rgba(8, 145, 178, .13); }
+.axis-flag.urg.a3 { color: #c2410c; background: rgba(234, 88, 12, .14); }
+.axis-flag.urg.a4 { color: #b91c1c; background: rgba(220, 38, 38, .16); }
+[data-theme="dark"] .axis-flag.imp.a3 { color: #b794ff; }
+[data-theme="dark"] .axis-flag.imp.a4 { color: #c4a5ff; }
+[data-theme="dark"] .axis-flag.urg.a3 { color: #ff9b6b; }
+[data-theme="dark"] .axis-flag.urg.a4 { color: #ff8a8a; }
+.chip.imp { background: rgba(124, 58, 237, .13); color: #7c3aed; }
+.chip.urg { background: rgba(234, 88, 12, .13); color: #c2410c; }
 
 .empty {
   text-align: center; padding: 44px 20px; color: var(--muted);
@@ -303,6 +326,17 @@ button { cursor: pointer; }
   flex: 1; border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 5px 0; font-size: 12px;
 }
 .field .prio-row button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.field label small { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 6px; }
+.field .prio-row.axis-row button.on { background: #6d5bd0; border-color: #6d5bd0; }
+
+/* Built-in MCP server panel in settings */
+.mcp-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--panel); }
+.mcp-status { font-size: 12px; font-weight: 600; margin-bottom: 7px; color: var(--muted); }
+.mcp-status.ok { color: var(--ok, #1a9d5a); }
+.mcp-status.warn { color: var(--danger, #e05a4f); }
+.mcp-card pre { margin: 0 0 8px; padding: 8px 9px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 11px; line-height: 1.5; overflow-x: auto; white-space: pre; user-select: text; }
+.mcp-note { font-size: 11px; line-height: 1.65; color: var(--muted); margin-top: 8px; }
+.mcp-note code { font-size: 11px; padding: 1px 4px; border-radius: 4px; background: var(--bg); }
 
 /* ── toast ───────────────────────────────── */
 .toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 90; }

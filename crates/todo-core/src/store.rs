@@ -12,7 +12,7 @@ use crate::{Error, Result};
 
 const TASK_COLS: &str = "id, title, notes, due, due_time, priority, status, project_id, tags, \
                          repeat, estimate_min, order_key, created_at, updated_at, completed_at, \
-                         remind_before, reminded";
+                         remind_before, reminded, importance, urgency";
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -67,7 +67,9 @@ impl Store {
                 updated_at   TEXT NOT NULL,
                 completed_at TEXT,
                 remind_before INTEGER,
-                reminded     INTEGER NOT NULL DEFAULT 0
+                reminded     INTEGER NOT NULL DEFAULT 0,
+                importance   INTEGER NOT NULL DEFAULT -1,
+                urgency      INTEGER NOT NULL DEFAULT -1
             );
             CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON tasks(status, due);
             CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -98,6 +100,25 @@ impl Store {
             );
             "#,
         )?;
+        // Two-axis migration. Databases created before importance/urgency existed
+        // mirror their legacy single priority into BOTH axes, preserving existing
+        // intent; the legacy value keeps being written as max(importance, urgency).
+        for col in ["importance", "urgency"] {
+            let mut stmt = conn.prepare("PRAGMA table_info(tasks)")?;
+            let exists = stmt
+                .query_map([], |r| r.get::<_, String>(1))?
+                .filter_map(|x| x.ok())
+                .any(|name| name == col);
+            if !exists {
+                conn.execute(
+                    &format!("ALTER TABLE tasks ADD COLUMN {col} INTEGER NOT NULL DEFAULT -1"),
+                    [],
+                )?;
+            }
+        }
+        conn.execute("UPDATE tasks SET importance = priority WHERE importance < 0", [])?;
+        conn.execute("UPDATE tasks SET urgency = priority WHERE urgency < 0", [])?;
+
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -122,11 +143,13 @@ impl Store {
         if t.status.is_empty() {
             t.status = "open".into();
         }
+        mirror_legacy_priority(&mut t);
+        normalize_axes(&mut t);
         let conn = self.lock();
         conn.execute(
             "INSERT INTO tasks (id, title, notes, due, due_time, priority, status, project_id, tags, \
-             repeat, estimate_min, order_key, created_at, updated_at, completed_at, remind_before, reminded) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+             repeat, estimate_min, order_key, created_at, updated_at, completed_at, remind_before, reminded, importance, urgency) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
             params![
                 t.id,
                 t.title.trim(),
@@ -145,6 +168,8 @@ impl Store {
                 t.completed_at,
                 t.remind_before,
                 i64::from(t.reminded),
+                t.importance,
+                t.urgency,
             ],
         )?;
         Ok(t)
@@ -178,9 +203,20 @@ impl Store {
         if let Some(v) = &patch.due_time {
             task.due_time = v.clone();
         }
-        if let Some(v) = patch.priority {
-            task.priority = v.clamp(0, 4);
+        // Legacy `priority` patched alone sets both axes (old clients keep their
+        // behaviour). New clients send importance and/or urgency independently.
+        let axis_patch = patch.importance.is_some() || patch.urgency.is_some();
+        if let Some(v) = patch.importance {
+            task.importance = v.clamp(0, 4);
+        } else if let Some(v) = patch.priority {
+            if !axis_patch { task.importance = v.clamp(0, 4); }
         }
+        if let Some(v) = patch.urgency {
+            task.urgency = v.clamp(0, 4);
+        } else if let Some(v) = patch.priority {
+            if !axis_patch { task.urgency = v.clamp(0, 4); }
+        }
+        normalize_axes(&mut task);
         if let Some(v) = &patch.status {
             task.status = v.clone();
             task.completed_at = if v == "done" { Some(now_string()) } else { None };
@@ -214,7 +250,7 @@ impl Store {
         conn.execute(
             "UPDATE tasks SET title=?2, notes=?3, due=?4, due_time=?5, priority=?6, status=?7, \
              project_id=?8, tags=?9, repeat=?10, estimate_min=?11, order_key=?12, updated_at=?13, \
-             completed_at=?14, remind_before=?15, reminded=?16 WHERE id=?1",
+             completed_at=?14, remind_before=?15, reminded=?16, importance=?17, urgency=?18 WHERE id=?1",
             params![
                 t.id,
                 t.title,
@@ -232,6 +268,8 @@ impl Store {
                 t.completed_at,
                 t.remind_before,
                 i64::from(t.reminded),
+                t.importance,
+                t.urgency,
             ],
         )?;
         Ok(())
@@ -331,7 +369,7 @@ impl Store {
                 args.push(Box::new(pat));
             }
         }
-        sql.push_str(" ORDER BY (due IS NULL) ASC, due ASC, priority DESC, order_key ASC, created_at ASC");
+        sql.push_str(" ORDER BY (due IS NULL) ASC, due ASC, importance DESC, urgency DESC, order_key ASC, created_at ASC");
         if let Some(limit) = q.limit {
             sql.push_str(" LIMIT ?");
             args.push(Box::new(limit));
@@ -674,14 +712,20 @@ impl Store {
             )?;
         }
         for t in tasks {
+            // Old JSON backups only contain `priority`. Mirror it into both
+            // axes before normalising so importing them does not lose the value.
+            let mut t = t.clone();
+            mirror_legacy_priority(&mut t);
+            normalize_axes(&mut t);
             tx.execute(
                 "INSERT INTO tasks (id, title, notes, due, due_time, priority, status, project_id, tags, \
-                 repeat, estimate_min, order_key, created_at, updated_at, completed_at, remind_before, reminded) \
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+                 repeat, estimate_min, order_key, created_at, updated_at, completed_at, remind_before, reminded, importance, urgency) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
                 params![
                     t.id, t.title, t.notes, t.due, t.due_time, t.priority, t.status, t.project_id,
                     join_tags(&t.tags), t.repeat, t.estimate_min, t.order_key, t.created_at,
                     t.updated_at, t.completed_at, t.remind_before, i64::from(t.reminded),
+                    t.importance, t.urgency,
                 ],
             )?;
         }
@@ -700,7 +744,7 @@ pub struct CompleteOutcome {
 use serde::Serialize;
 
 fn row_to_task(r: &Row<'_>) -> rusqlite::Result<Task> {
-    Ok(Task {
+    let mut t = Task {
         id: r.get(0)?,
         title: r.get(1)?,
         notes: r.get(2)?,
@@ -718,7 +762,29 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<Task> {
         completed_at: r.get(14)?,
         remind_before: r.get(15)?,
         reminded: r.get::<_, i64>(16)? != 0,
-    })
+        importance: r.get(17)?,
+        urgency: r.get(18)?,
+    };
+    normalize_axes(&mut t);
+    Ok(t)
+}
+
+/// Keep the two axes inside 0–4 and the legacy priority as their maximum.
+fn normalize_axes(t: &mut Task) {
+    t.importance = t.importance.clamp(0, 4);
+    t.urgency = t.urgency.clamp(0, 4);
+    t.priority = t.importance.max(t.urgency);
+}
+
+/// Tasks built by old code or deserialized from an old backup carry only
+/// `priority`; both axis fields default to zero. In that one case mirror it.
+/// An explicit pair of zeros from a new client is left untouched.
+fn mirror_legacy_priority(t: &mut Task) {
+    if t.importance == 0 && t.urgency == 0 && t.priority > 0 {
+        let v = t.priority.clamp(0, 4);
+        t.importance = v;
+        t.urgency = v;
+    }
 }
 
 fn row_to_project(r: &Row<'_>) -> rusqlite::Result<Project> {

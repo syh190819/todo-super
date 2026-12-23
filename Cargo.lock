@@ -2357,6 +2357,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "todosuper-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tiny_http",
+ "todo-core",
+ "uuid",
+]
+
+[[package]]
 name = "todosuper-server"
 version = "0.1.0"
 dependencies = [

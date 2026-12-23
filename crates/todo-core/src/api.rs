@@ -59,6 +59,7 @@ impl Api {
             ("GET", "/api/export") => return self.export(&q),
             ("GET", "/api/meta") => return self.get_meta(&q),
             ("POST", "/api/meta") => return self.set_meta(body),
+            ("GET", "/api/mcp/info") => return self.mcp_info(),
             ("POST", "/api/import") => return self.import(body),
             _ => {}
         }
@@ -345,6 +346,27 @@ impl Api {
         }
     }
 
+    /// Capabilities and the sibling MCP server executable bundled with this
+    /// build. The settings dialog uses it to show an accurate client config.
+    fn mcp_info(&self) -> (u16, &'static str, String) {
+        let exe_name = if cfg!(windows) { "todosuper-mcp.exe" } else { "todosuper-mcp" };
+        let expected = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join(exe_name)));
+        let available = expected.as_ref().map(|p| p.is_file()).unwrap_or(false);
+        let body = json!({
+            "transport": ["stdio", "streamable-http"],
+            "stdio": { "command": if available { expected.as_ref().map(|p| p.to_string_lossy().to_string()) } else { None }, "args": [] },
+            "http": { "default_url": "http://127.0.0.1:37337/mcp", "health": "http://127.0.0.1:37337/health", "auth": "Authorization: Bearer <token>", "note": "启动 todosuper-mcp --http 后终端会打印 token；仅监听回环地址" },
+            "tools": crate::mcp::tool_names(),
+            "version": crate::mcp::SERVER_VERSION,
+            "available": available,
+            "executable": expected.map(|p| p.to_string_lossy().to_string()),
+            "hint": if available { "在同目录启动 todosuper-mcp 即可作为 MCP 客户端子进程，默认共享桌面版数据库" } else { "当前运行目录旁未找到 todosuper-mcp 可执行文件；请使用发布包，或把 todosuper-mcp 放到桌面程序同目录" },
+        });
+        (200, JSON, body.to_string())
+    }
+
     fn set_meta(&self, body: &[u8]) -> (u16, &'static str, String) {
         #[derive(serde::Deserialize)]
         struct M {
@@ -438,8 +460,14 @@ struct TaskInput {
     due: Option<String>,
     #[serde(default)]
     due_time: Option<String>,
+    /// Legacy single-axis value. When importance/urgency are supplied, priority
+    /// is ignored for the axes and recomputed as their maximum.
     #[serde(default)]
-    priority: i64,
+    priority: Option<i64>,
+    #[serde(default)]
+    importance: Option<i64>,
+    #[serde(default)]
+    urgency: Option<i64>,
     #[serde(default)]
     status: Option<String>,
     #[serde(default)]
@@ -456,13 +484,21 @@ struct TaskInput {
 
 impl TaskInput {
     fn into_task(self) -> Task {
+        let legacy = self.priority.unwrap_or(0).clamp(0, 4);
+        let any_axis = self.importance.is_some() || self.urgency.is_some();
+        let importance = self.importance
+            .unwrap_or(if any_axis { 0 } else { legacy }).clamp(0, 4);
+        let urgency = self.urgency
+            .unwrap_or(if any_axis { 0 } else { legacy }).clamp(0, 4);
         Task {
             id: String::new(),
             title: self.title,
             notes: self.notes,
             due: self.due,
             due_time: self.due_time,
-            priority: self.priority.clamp(0, 4),
+            priority: importance.max(urgency),
+            importance,
+            urgency,
             status: self.status.unwrap_or_else(|| "open".into()),
             project_id: self.project_id,
             tags: self.tags,

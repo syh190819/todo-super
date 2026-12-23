@@ -171,7 +171,7 @@
       }
       let list = state.bootstrap.tasks.slice();
       if (v === 'today') {
-        list = list.filter((t) => t.status === 'open' && ((t.due && (t.due < today || t.due === today)) || t.priority >= 3));
+        list = list.filter((t) => t.status === 'open' && ((t.due && (t.due < today || t.due === today)) || isImportant(t) || isUrgent(t)));
       } else if (v === 'inbox') {
         list = list.filter((t) => t.status === 'open' && !t.project_id);
       } else if (v === 'planned') {
@@ -203,15 +203,15 @@
 
   // ------------------------------------------------------------ view meta
   const VIEW_TITLES = {
-    today: ['今日', '今天到期 + 逾期 + 高优先级'],
+    today: ['今日', '今天到期 + 逾期 + 重要或紧急（程度 ≥ 3）'],
     inbox: ['收件箱', '尚未归入清单的任务'],
     planned: ['计划', '有截止日期的任务'],
     all: ['全部', '包括已完成和已取消'],
     done: ['已完成', '最近完成的任务'],
     project: ['清单', ''],
     tag: ['标签', ''],
-    quadrant: ['四象限', '艾森豪威尔矩阵（重要 = 重要程度为「高」或「紧急」）'],
-    board: ['看板', '进行中 / 今日完成'],
+    quadrant: ['四象限', '艾森豪威尔矩阵：重要程度 ≥ 高，紧急程度 ≥ 紧急'],
+    board: ['看板', '按重要 × 紧急分组 · 今日完成'],
     calendar: ['日历', '按日期查看任务'],
     focus: ['番茄钟', '专注计时，关联任务'],
     stats: ['统计', '完成趋势、专注时长与连续天数'],
@@ -236,7 +236,7 @@
     const today = todayStr();
     const open = state.bootstrap.tasks;
     return {
-      today: open.filter((t) => t.due && t.due <= today || t.priority >= 3).length,
+      today: open.filter((t) => (t.due && t.due <= today) || isImportant(t) || isUrgent(t)).length,
       inbox: open.filter((t) => !t.project_id).length,
       planned: open.filter((t) => t.due).length,
       all: open.length,
@@ -298,10 +298,31 @@
     return { text: `${label}${t.due_time ? ' ' + t.due_time : ''}`, cls };
   }
 
-  const PRIORITY_LABELS = ['不重要', '低', '中', '高', '紧急'];
-  function priorityBadge(p, taskId) {
-    const n = Math.max(0, Math.min(4, Number(p) || 0));
-    return `<select class="prio-flag p${n}" data-prio-task="${esc(taskId)}" data-prev="${n}" title="重要程度：${PRIORITY_LABELS[n]}（点击修改）" aria-label="重要程度">${PRIORITY_LABELS.map((label, i) => `<option value="${i}"${i === n ? ' selected' : ''}>${label}</option>`).join('')}</select>`;
+  // Two independent 0–4 axes. `priority` survives on the API only as a legacy
+  // single number equal to max(importance, urgency); the UI never edits it.
+  const AXIS_LABELS = {
+    importance: ['未评估', '低', '中', '高', '核心'],
+    urgency: ['不紧急', '可缓', '稍急', '紧急', '立即'],
+  };
+  const AXIS_NAMES = { importance: '重要程度', urgency: '紧急程度' };
+  function axisLevel(t, axis) {
+    const n = Number(t?.[axis]);
+    return Number.isFinite(n) ? Math.max(0, Math.min(4, n)) : Math.max(0, Math.min(4, Number(t?.priority) || 0));
+  }
+  const isImportant = (t) => axisLevel(t, 'importance') >= 3;
+  const isUrgent = (t) => axisLevel(t, 'urgency') >= 3;
+  // One column of the Eisenhower matrix. 0/1/2 are deliberately "not important /
+  // not urgent"; only level 3–4 pulls a task into a quadrant.
+  function quadOf(t) {
+    const imp = isImportant(t), urg = isUrgent(t);
+    return imp && urg ? 'q1' : imp ? 'q2' : urg ? 'q3' : 'q4';
+  }
+  function axisBadge(axis, taskId, t) {
+    const n = axisLevel(t, axis);
+    const labels = AXIS_LABELS[axis];
+    const short = axis === 'importance' ? '重' : '急';
+    const cls = axis === 'importance' ? 'imp' : 'urg';
+    return `<select class="axis-flag ${cls} a${n}" data-axis-task="${axis}" data-task-id="${esc(taskId)}" data-prev="${n}" title="${AXIS_NAMES[axis]}：${labels[n]}（点击修改）" aria-label="${AXIS_NAMES[axis]}">${labels.map((label, i) => `<option value="${i}"${i === n ? ' selected' : ''}>${short}·${label}</option>`).join('')}</select>`;
   }
 
   function taskHTML(t, opts = {}) {
@@ -312,7 +333,7 @@
     return `<div class="task prio-${t.priority || 0} ${done ? 'done' : ''} ${cancelled ? 'done' : ''} ${state.selected === t.id ? 'selected' : ''}" data-task="${esc(t.id)}" draggable="${opts.draggable ? 'true' : 'false'}">
       <button class="check" data-act="toggle" title="${done ? '恢复' : '完成'}">${svgIcon('check')}</button>
       <div class="body">
-        <div class="title">${priorityBadge(t.priority, t.id)} ${esc(t.title)}</div>
+        <div class="title">${axisBadge('importance', t.id, t)}${axisBadge('urgency', t.id, t)} ${esc(t.title)}</div>
         ${t.notes ? `<div class="notes">${esc(t.notes)}</div>` : ''}
         <div class="meta">
           ${p ? `<span class="proj"><i style="background:${esc(p.color || '#2f6fed')}"></i>${esc(p.name)}</span>` : ''}
@@ -345,13 +366,13 @@
   function quickAddHTML() {
     return `<div class="quickadd">
       <div class="row">
-        <input class="q" id="quick-input" placeholder="添加任务：明天下午3点交报告 #工作 !高 @30m 跟读自然语言…" autocomplete="off" />
+        <input class="q" id="quick-input" placeholder="添加任务：明天下午3点交报告 #工作 ?高 !急 @30m 跟读自然语言…" autocomplete="off" />
         <button class="btn primary" id="quick-add">添加 <span class="kbd">Enter</span></button>
       </div>
       <div class="preview" id="quick-preview"></div>
       <div class="hint">
         <span>语法：<b>今天 / 明天 / 周X / 下周一 / 下午3点 / 30分钟后</b></span>
-        <span><b>#标签</b></span><span><b>!低 !中 !高 !急</b></span><span><b>@30m</b></span>
+        <span><b>#标签</b></span><span><b>?低 ?中 ?高 ?核心 = 重要</b></span><span><b>!低 !中 !高 !急 = 紧急</b></span><span><b>@30m</b></span>
         <span><b>每天 / 每周三 / 每2天 / 工作日</b></span><span><b>+清单</b></span>
       </div>
     </div>`;
@@ -375,7 +396,8 @@
         const chips = [];
         if (d.title && d.title !== text) chips.push(`<span class="chip">${svgIcon('edit')} ${esc(d.title)}</span>`);
         if (d.due) chips.push(`<span class="chip">${svgIcon('clock')} ${esc(d.due)}${d.due_time ? ' ' + esc(d.due_time) : ''}</span>`);
-        if (d.priority) chips.push(`<span class="chip prio">${esc(['', '低', '中', '高', '急'][d.priority])}</span>`);
+        if (d.importance) chips.push(`<span class="chip imp">重·${esc(AXIS_LABELS.importance[Math.max(0, Math.min(4, Number(d.importance) || 0))])}</span>`);
+        if (d.urgency) chips.push(`<span class="chip urg">急·${esc(AXIS_LABELS.urgency[Math.max(0, Math.min(4, Number(d.urgency) || 0))])}</span>`);
         if (d.repeat) chips.push(`<span class="chip">${svgIcon('repeat')} ${esc(repeatLabel(d.repeat))}</span>`);
         if (d.tags?.length) chips.push(...d.tags.map((x) => `<span class="chip tag">${esc(x)}</span>`));
         if (d.estimate_min) chips.push(`<span class="chip">${svgIcon('hourglass')} ${fmtMin(d.estimate_min)}</span>`);
@@ -414,7 +436,8 @@
         title: (d.title || raw).trim(),
         due: d.due || null,
         due_time: d.due_time || null,
-        priority: d.priority || 0,
+        importance: d.importance || 0,
+        urgency: d.urgency || 0,
         tags: d.tags || [],
         repeat: d.repeat || null,
         estimate_min: d.estimate_min || null,
@@ -510,13 +533,15 @@
     const open = state.tasks.filter((t) => t.status === 'open');
     const overdue = open.filter((t) => t.due && t.due < today);
     const due = open.filter((t) => t.due === today);
-    const urgent = open.filter((t) => !t.due && t.priority >= 3);
-    const rest = open.filter((t) => !overdue.includes(t) && !due.includes(t) && !urgent.includes(t));
+    const urgent = open.filter((t) => !t.due && isUrgent(t));
+    const important = open.filter((t) => !t.due && isImportant(t) && !isUrgent(t));
+    const rest = open.filter((t) => !overdue.includes(t) && !due.includes(t) && !urgent.includes(t) && !important.includes(t));
     let html = quickAddHTML();
     if (!open.length) return html + emptyHTML('今天没有待办', '在上方输入框添加一个任务吧');
     html += sectionHTML('已逾期', overdue, { draggable: true });
     html += sectionHTML('今天到期', due, { draggable: true });
-    html += sectionHTML('高优先级 · 无日期', urgent, { draggable: true });
+    html += sectionHTML('紧急 · 无日期', urgent, { draggable: true });
+    html += sectionHTML('重要 · 无日期', important, { draggable: true });
     if (rest.length) html += sectionHTML('其他未完成', rest, { draggable: true });
     return html;
   }
@@ -535,10 +560,10 @@
 
   function viewQuadrant() {
     const open = state.tasks.filter((t) => t.status === 'open');
-    const q1 = open.filter((t) => (t.priority >= 3) && t.due && t.due <= addDays(todayStr(), 2));
-    const q2 = open.filter((t) => t.priority >= 3 && !q1.includes(t));
-    const q3 = open.filter((t) => t.priority < 3 && t.due && t.due <= todayStr());
-    const q4 = open.filter((t) => !q1.includes(t) && !q2.includes(t) && !q3.includes(t));
+    const q1 = open.filter((t) => quadOf(t) === 'q1');
+    const q2 = open.filter((t) => quadOf(t) === 'q2');
+    const q3 = open.filter((t) => quadOf(t) === 'q3');
+    const q4 = open.filter((t) => quadOf(t) === 'q4');
     const quad = (cls, title, sub, list) => `<div class="quad ${cls}"><h3>${title} <small>${sub} · ${list.length}</small></h3>
       ${list.length ? list.map((t) => taskHTML(t)).join('') : `<div class="empty" style="padding:14px"><p>暂无</p></div>`}</div>`;
     return quickAddHTML() + `<div class="quad-grid">
@@ -553,18 +578,16 @@
     const today = todayStr();
     const open = state.tasks.filter((t) => t.status === 'open');
     const done = state.tasks.filter((t) => t.status === 'done');
-    const byPrio = [4, 3, 2, 1, 0];
-    const cols = byPrio.map((p) => ({ p, list: open.filter((t) => (t.priority || 0) === p) }));
     const colHTML = (title, list, badge) => `<div class="board-col"><h3>${badge} ${title} <span class="count">${list.length}</span></h3>
       ${list.map((t) => `<div class="board-card" data-task="${esc(t.id)}">
         <div class="t">${esc(t.title)}</div>
-        <div class="m">${t.due ? svgIcon('clock') + ' ' + esc(t.due) : '无日期'} ${t.project_id ? '· ' + esc(state.projects.find((x) => x.id === t.project_id)?.name || '') : ''}</div>
+        <div class="m">重·${esc(AXIS_LABELS.importance[axisLevel(t, 'importance')])} · 急·${esc(AXIS_LABELS.urgency[axisLevel(t, 'urgency')])} · ${t.due ? svgIcon('clock') + ' ' + esc(t.due) : '无日期'} ${t.project_id ? '· ' + esc(state.projects.find((x) => x.id === t.project_id)?.name || '') : ''}</div>
       </div>`).join('') || `<div class="empty" style="padding:12px"><p>暂无</p></div>`}</div>`;
     return quickAddHTML() + `<div class="board">
-      ${colHTML('紧急', cols.find((c) => c.p === 4).list, '<span class="prio-dot" style="background:var(--p4)"></span>')}
-      ${colHTML('高', cols.find((c) => c.p === 3).list, '<span class="prio-dot" style="background:var(--p3)"></span>')}
-      ${colHTML('中', cols.find((c) => c.p === 2).list, '<span class="prio-dot" style="background:var(--p2)"></span>')}
-      ${colHTML('低/无', [...cols.find((c) => c.p === 1).list, ...cols.find((c) => c.p === 0).list], '<span class="prio-dot" style="background:var(--p0)"></span>')}
+      ${colHTML('立即做（重要且紧急）', open.filter((t) => quadOf(t) === 'q1'), `<span class="prio-dot" style="background:var(--p4)"></span>`)}
+      ${colHTML('计划做（重要不紧急）', open.filter((t) => quadOf(t) === 'q2'), `<span class="prio-dot" style="background:var(--p2)"></span>`)}
+      ${colHTML('尽快处理（紧急不重要）', open.filter((t) => quadOf(t) === 'q3'), `<span class="prio-dot" style="background:var(--p1)"></span>`)}
+      ${colHTML('稍后做（其余）', open.filter((t) => quadOf(t) === 'q4'), `<span class="prio-dot" style="background:var(--p0)"></span>`)}
       ${colHTML('今日完成', done, svgIcon('checkCircle'))}
     </div>`;
   }
@@ -737,7 +760,7 @@
     content.onclick = async (e) => {
       const target = e.target.closest('button, select, [data-task], [data-tag], [data-pick], [data-dur], [data-add-day]');
       if (!target) return;
-      if (target.matches('select[data-prio-task]')) return; // handled by the change listener
+      if (target.matches('select[data-prio-task], select[data-axis-task]')) return; // handled by the change listener
       if (target.id === 'cal-prev' || target.id === 'cal-next' || target.id === 'cal-today') {
         const today = todayStr();
         let cur = state.calMonth || today.slice(0, 7);
@@ -808,13 +831,15 @@
       if (state.view === 'calendar') { const t = state.tasks.find((x) => x.id === id); if (t) openModal(t); return; }
     };
     content.onchange = async (e) => {
-      const sel = e.target.closest?.('select[data-prio-task]');
+      const sel = e.target.closest?.('select[data-axis-task]');
       if (!sel) return;
-      const id = sel.dataset.prioTask;
-      const p = Math.max(0, Math.min(4, Number(sel.value) || 0));
+      const axis = sel.dataset.axisTask;
+      if (!AXIS_NAMES[axis]) return;
+      const id = sel.dataset.taskId;
+      const level = Math.max(0, Math.min(4, Math.round(Number(sel.value)) || 0));
       try {
-        await api('PATCH', `/api/tasks/${enc(id)}`, { priority: p });
-        toast(`重要程度已设为「${PRIORITY_LABELS[p]}」`);
+        await api('PATCH', `/api/tasks/${enc(id)}`, { [axis]: level });
+        toast(`${AXIS_NAMES[axis]}已设为「${AXIS_LABELS[axis][level]}」`);
         await reloadTasksOnly();
       } catch (err) {
         sel.value = sel.dataset.prev || '0';
@@ -831,7 +856,8 @@
       notes: task?.notes || '',
       due: task ? (task.due || '') : (defaults.due || ''),
       due_time: task ? (task.due_time || '') : (defaults.due_time || ''),
-      priority: task ? (task.priority || 0) : (defaults.priority || 0),
+      importance: task ? axisLevel(task, 'importance') : (defaults.importance || 0),
+      urgency: task ? axisLevel(task, 'urgency') : (defaults.urgency || 0),
       project_id: task ? (task.project_id || '') : (defaults.project_id || ''),
       tags: task ? (task.tags || []).join(', ') : '',
       repeat: task ? (task.repeat || '') : '',
@@ -856,9 +882,14 @@
           <div class="field"><label>截止日期</label><input type="date" id="m-due" value="${esc(m.due)}" /></div>
           <div class="field"><label>时间</label><input type="time" id="m-time" value="${esc(m.due_time)}" /></div>
         </div>
-        <div class="field"><label>重要程度</label>
-          <div class="prio-row">
-            ${PRIORITY_LABELS.map((label, n) => `<button type="button" data-prio="${n}" class="${m.priority === n ? 'on' : ''}">${label}</button>`).join('')}
+        <div class="field"><label>重要程度 <small>决定这件事值不值得做，与截止时间无关</small></label>
+          <div class="prio-row axis-row">
+            ${AXIS_LABELS.importance.map((label, n) => `<button type="button" data-axis-modal="importance" data-level="${n}" class="${m.importance === n ? 'on' : ''}">${label}</button>`).join('')}
+          </div>
+        </div>
+        <div class="field"><label>紧急程度 <small>决定这件事现在做还是稍后做，与重要性无关</small></label>
+          <div class="prio-row axis-row">
+            ${AXIS_LABELS.urgency.map((label, n) => `<button type="button" data-axis-modal="urgency" data-level="${n}" class="${m.urgency === n ? 'on' : ''}">${label}</button>`).join('')}
           </div>
         </div>
         <div class="row2">
@@ -891,7 +922,7 @@
       </div>
     </div>`;
     // Keep the in-progress form in state on every keystroke, so re-rendering the
-    // dialog (e.g. clicking a priority button) can never discard typed text.
+    // dialog (e.g. clicking an importance button) can never discard typed text.
     const syncForm = () => {
       m.title = $('#m-title').value;
       m.notes = $('#m-notes').value;
@@ -912,7 +943,13 @@
     $('#modal-x').onclick = () => { state.modal = null; renderModal(); };
     $('#modal-mask').addEventListener('mousedown', (e) => { if (e.target.id === 'modal-mask') { state.modal = null; renderModal(); } });
     $('#m-cancel').onclick = () => { state.modal = null; renderModal(); };
-    root.querySelectorAll('[data-prio]').forEach((b) => b.onclick = () => { syncForm(); m.priority = Number(b.dataset.prio); renderModal(); });
+    root.querySelectorAll('[data-axis-modal]').forEach((b) => b.onclick = () => {
+      const axis = b.dataset.axisModal;
+      if (!AXIS_NAMES[axis]) return;
+      syncForm();
+      m[axis] = Number(b.dataset.level);
+      renderModal();
+    });
     $('#m-del')?.addEventListener('click', async () => {
       const id = state.modal.task.id; state.modal = null; renderModal(); await deleteTask(id);
     });
@@ -932,7 +969,7 @@
       const body = {
         title: mm.title, notes: mm.notes,
         due: mm.due || null, due_time: mm.due_time || null,
-        priority: mm.priority, project_id: mm.project_id || null,
+        importance: mm.importance, urgency: mm.urgency, project_id: mm.project_id || null,
         tags: mm.tags, repeat: mm.repeat || null,
         estimate_min: mm.estimate_min, remind_before: mm.remind_before,
         status: mm.status,
@@ -985,6 +1022,7 @@
       <div class="field" style="font-size:12px;color:var(--muted)">
         数据完全保存在本机。uTools 插件端支持同一 JSON 格式导入/导出，可在电脑间手动迁移。
       </div>
+      ${window.__DESKTOP__ ? `<div class="field"><label>内置 MCP Server（AI 助手接入）</label><div id="s-mcp-body" class="mcp-card">正在检查 todosuper-mcp…</div></div>` : ''}
       <div class="foot"><span class="sp"></span><button class="btn" id="m-close">关闭</button></div>
     </div></div>`;
     $('#modal-x').onclick = $('#m-close').onclick = () => { root.innerHTML = ''; };
@@ -1022,6 +1060,42 @@
         await refresh();
       } catch (err) { toast(`导入失败：${err.message}`); }
     };
+    if (window.__DESKTOP__) {
+      const box = $('#s-mcp-body');
+      (async () => {
+        try {
+          const info = await api('GET', '/api/mcp/info');
+          if (!$('#s-mcp-body')) return;
+          const command = info.stdio?.command || 'todosuper-mcp.exe';
+          const config = JSON.stringify({ mcpServers: { todosuper: { command, args: [] } } }, null, 2);
+          const tools = Array.isArray(info.tools) ? info.tools : [];
+          box.innerHTML = `<div class="mcp-status ${info.available ? 'ok' : 'warn'}">${info.available ? '已随程序提供' : '未找到伴生程序'} · ${tools.length} 个工具 · v${esc(info.version || '')}</div>
+            <pre id="s-mcp-cfg">${esc(config)}</pre>
+            <div class="prio-row" style="flex-wrap:wrap;gap:6px">
+              <button class="btn" id="s-mcp-copy">复制 MCP 配置</button>
+              <button class="btn" id="s-mcp-http">复制 HTTP 地址</button>
+            </div>
+            <div class="mcp-note">stdio：把上面的 JSON 合并到支持 MCP 的 AI 客户端。子进程默认与桌面版共用本机数据库，并随客户端结束。<br>HTTP：在本目录运行 <code>todosuper-mcp --http</code>，终端会打印地址与 Bearer token；服务只监听本机回环地址。</div>
+            ${info.available ? '' : `<div class="mcp-note" style="color:var(--danger)">${esc(info.hint || '')}</div>`}`;
+          const copyText = async (text, okMsg) => {
+            let done = false;
+            try { await navigator.clipboard.writeText(text); done = true; } catch {}
+            if (!done) {
+              const ta = document.createElement('textarea');
+              ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+              document.body.appendChild(ta); ta.select();
+              try { done = document.execCommand('copy'); } catch {}
+              ta.remove();
+            }
+            toast(done ? okMsg : '复制失败，请手动选择配置文本复制');
+          };
+          $('#s-mcp-copy').onclick = () => copyText(config, '已复制 MCP 配置');
+          $('#s-mcp-http').onclick = () => copyText(`${info.http?.default_url || 'http://127.0.0.1:37337/mcp'}\n${info.http?.auth || 'Authorization: Bearer <token>'}`, '已复制 HTTP 地址（token 在启动终端中）');
+        } catch (e) {
+          if ($('#s-mcp-body')) box.innerHTML = `<div class="mcp-note" style="color:var(--danger)">读取 MCP 信息失败：${esc(e.message)}</div>`;
+        }
+      })();
+    }
   }
 
   // ------------------------------------------------------------ focus ticking
