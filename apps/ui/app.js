@@ -1071,15 +1071,16 @@
       render();
       return;
     }
-    if (e.target.id === 'btn-new-project') { openProjectModal(); return; }
-    if (e.target.id === 'btn-settings') { openSettings(); return; }
-    if (e.target.id === 'btn-theme') {
+    // Buttons contain SVG icons, so clicks often target a child element — match the whole button.
+    if (e.target.closest('#btn-new-project')) { openProjectModal(); return; }
+    if (e.target.closest('#btn-settings')) { openSettings(); return; }
+    if (e.target.closest('#btn-theme')) {
       const cur = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       applyTheme(cur, true);
       return;
     }
-    if (e.target.id === 'btn-refresh') { refresh(); return; }
-    if (e.target.id === 'btn-sticky') {
+    if (e.target.closest('#btn-refresh')) { refresh(); return; }
+    if (e.target.closest('#btn-sticky')) {
       if (EMBED) { try { window.parent.postMessage({ type: 'ts-toggle-sticky' }, '*'); } catch {} return; }
       if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(JSON.stringify({ type: 'toggle-sticky' }));
       return;

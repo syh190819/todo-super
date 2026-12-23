@@ -14,6 +14,7 @@ const repoDir = path.resolve(pluginDir, '..', '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8'));
 const { createRuntime, registerTools, httpFetch, buildStickyUrl, reminderText } = require('../lib/runtime');
 const { handlers, TOOL_NAMES } = require('../lib/tools');
+const { mainFrameUrl } = require('../preload');
 
 // Keep test databases inside the repo's .tmp dir (git-ignored): the sandboxed
 // Windows temp folder is not reliably writable by the spawned server binary.
@@ -41,6 +42,32 @@ test('plugin.json declares a complete, installable uTools plugin', () => {
     assert.equal(typeof handlers[name], 'function', `no handler for ${name}`);
   }
   assert.deepEqual(Object.keys(manifest.tools).sort(), Object.keys(handlers).sort());
+});
+
+test('main iframe URL carries embed=utools so the host bridge is active', () => {
+  assert.equal(
+    mainFrameUrl({ url: 'http://127.0.0.1:1234/?token=abc' }),
+    'http://127.0.0.1:1234/?token=abc&embed=utools',
+  );
+  assert.equal(
+    mainFrameUrl({ url: 'http://127.0.0.1:1234/?token=abc&view=all' }),
+    'http://127.0.0.1:1234/?token=abc&view=all&embed=utools',
+  );
+  assert.equal(mainFrameUrl({ url: 'http://127.0.0.1:1234/?embed=utools' }).match(/embed=utools/g).length, 1);
+  assert.equal(mainFrameUrl(null), null);
+});
+
+test('shared UI keeps sidebar footer visible and handles clicks on SVG icon children', () => {
+  const app = fs.readFileSync(path.join(repoDir, 'apps', 'ui', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(repoDir, 'apps', 'ui', 'style.css'), 'utf8');
+  // Buttons now contain inline SVG children, so delegated clicks must match the button itself.
+  for (const id of ['btn-new-project', 'btn-settings', 'btn-theme', 'btn-refresh']) {
+    assert.ok(app.includes(`e.target.closest('#${id}')`), `no closest() handler for ${id}`);
+  }
+  assert.ok(!app.includes("e.target.id === 'btn-theme'"), 'stale exact-target handler remains');
+  // At the real uTools viewport (802x818) the nav must scroll on its own so the footer never drops below the fold.
+  assert.match(css, /#nav\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
+  assert.match(css, /\.side-foot\s*\{[^}]*flex:\s*none;/s);
 });
 
 test('runtime: start, tools, reminders, shutdown against the real server', async (t) => {

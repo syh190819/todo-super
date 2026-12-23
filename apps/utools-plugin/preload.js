@@ -14,8 +14,16 @@ let ipcRenderer = null;
 let backend = { ok: false, info: null, error: null };
 const listeners = new Set();
 
+function mainFrameUrl(info) {
+  if (!info || !info.url) return null;
+  if (/[?&]embed=utools(?:&|$)/.test(info.url)) return info.url;
+  return `${info.url}${info.url.includes('?') ? '&' : '?'}embed=utools`;
+}
+
 function getState() {
-  return { ok: backend.ok, url: backend.ok && backend.info ? backend.info.url : null, error: backend.error };
+  // The main plugin page is always embedded in the uTools shell. Mark it so the
+  // shared UI enables its sticky button and posts host messages to the shell.
+  return { ok: backend.ok, url: mainFrameUrl(backend.info), error: backend.error };
 }
 
 function setState(patch) {
@@ -75,8 +83,9 @@ function ensureSticky() {
     const finish = (win) => { if (done) return; done = true; resolve(win); };
     try {
       // The custom window loads the local shell; the shell embeds the backend page in an iframe.
-      const returned = utools.createBrowserWindow('sticky-win.html', opts, () => {
+      const returned = utools.createBrowserWindow('sticky-win.html', opts, (win) => {
         try {
+          if (!stickyWin && win && typeof win.show === 'function') stickyWin = win;
           if (stickyWin) {
             stickyWin.show();
             if (typeof stickyWin.setAlwaysOnTop === 'function') stickyWin.setAlwaysOnTop(true, 'screen-saver');
@@ -201,4 +210,4 @@ if (utools) {
   try { init(); } catch (e) { /* never break plugin loading because of a startup error */ }
 }
 
-module.exports = { init, toggleSticky, hideSticky, ensureSticky, getState };
+module.exports = { init, toggleSticky, hideSticky, ensureSticky, getState, mainFrameUrl };

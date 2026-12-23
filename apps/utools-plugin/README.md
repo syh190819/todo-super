@@ -57,12 +57,14 @@ powershell -ExecutionPolicy Bypass -File scripts\build-utools-plugin.ps1
 node --test apps/utools-plugin/tests/plugin.test.js
 ```
 
-测试不依赖真实 uTools：用真实 `todosuper-server.exe` 进程验证清单完整性、启动与隔离数据目录、假 uTools 注册全部工具、工具全链路（list/search/get/create/add/update/complete+重复任务/reopen/reminders+失败重试/delete/stop）、便签 URL 与提醒文案构造。当前结果：**14 项全部通过**（2026-12-23）。Rust 工作区 `cargo test --workspace`：核心 9 项全部通过。
+测试不依赖真实 uTools：用真实 `todosuper-server.exe` 进程验证清单完整性、启动与隔离数据目录、假 uTools 注册全部工具、工具全链路（list/search/get/create/add/update/complete+重复任务/reopen/reminders+失败重试/delete/stop）、便签 URL 与提醒文案构造；另有两个静态回归测试：`embed=utools` 主框架 URL，以及图标按钮 `closest()` 委托与侧栏底部固定布局。当前结果：**16 项全部通过**（2026-12-23）。Rust 工作区 `cargo test --workspace`：核心 9 项全部通过。
 
 ## 已验证与待验证
 
-- 已验证（自动化）：后端进程启动/退出、11 个工具注册与调用、提醒 ACK 与失败重试、清单/logo 检查。
-- 已验证（静态）：`node --check` preload/index/sticky；Rust 两套二进制 release 构建成功。
+- 已验证（自动化）：后端进程启动/退出、11 个工具注册与调用、提醒 ACK 与失败重试、清单/logo 检查、两个 UI 回归项。
+- 已验证（静态）：`node --check` preload/index/sticky；Rust 两套二进制 release 构建成功并通过 `node --test` 16 项。
 - 已验证（真实 uTools 8.0.2，2026-12-23）：在官方 uTools 开发者工具里创建开发项目（应用 ID `zg19zfyx`）、导入 `plugin.json`、安装开发模式并打开主窗口；输入 `写周报 明天 !高 #工作 @30m` 后成功创建任务，界面正确显示高优先级、明天到期、`#工作` 标签和 30 分钟预估。实机截图：[`docs/utools-plugin-running.png`](../../docs/utools-plugin-running.png)。
-- 待真机手测：悬浮便签窗口 `utools.createBrowserWindow`、uTools 原生通知，以及 11 个 `todo_*` 工具在 uTools 宿主内的注册和调用（这些目前仅有自动化测试覆盖）。
-- 未做：官方开发者工具构建的 `.upxs` 离线包、uTools 商店上架、自动更新、独立桌面端内置 MCP Server。
+- 真机修复并复测（2026-12-23 下午）：SVG 图标按钮改为 `closest()` 事件委托，侧栏只让 `#nav` 滚动、底部功能栏固定可见；在 802×818 的 uTools 窗口实测主题切换、设置弹窗和便签按钮均可点击。点击便签后成功创建透明置顶的 `TodoSuper 便签` 窗口（340×430），在便签里输入 `uTools便签验收任务 今天 #验收` 回车立即出现；勾选后任务从便签消失，API 查到 `status=done`、`completed_at` 与标签已落库。截图：[主界面](../../docs/utools-plugin-main.png)、[深色](../../docs/utools-plugin-dark.png)、[便签](../../docs/utools-plugin-sticky.png)。
+- 提醒真机验证：创建 3 条设置当天到期时间与 0 分钟提前量的任务，插件后台轮询 `/api/reminders/due?within=0` 调用 `utools.showNotification`，随后 ACK 成功，三条任务都为 `reminded=true`（重试后全部完成，无重复提醒）。**未目视确认 Windows 通知气泡最终显示**（可能被本机通知设置隐藏），但宿主调用和 ACK 链路已实际执行。
+- 待真机手测/未做：11 个 `todo_*` 工具在真实 uTools AI 中的注册列表与实际调用（目前由自动化测试覆盖逻辑）；官方开发者工具构建的 `.upxs` 离线包、uTools 商店上架、自动更新、独立桌面端内置 MCP Server。
+- 环境提示：uTools 重启后开发模式安装可能消失，需要重新在开发者工具中点「安装（开发模式）」再打开；完全退出 uTools 才能替换被占用的 `bin/todosuper-server.exe`。

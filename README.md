@@ -47,8 +47,9 @@ cargo build --release -p todo-super
 - 支持 uTools 入口指令（`TodoSuper`、`待办`、`待办清单`、`todos` 等）、悬浮便签自定义窗口、uTools 通知提醒与 11 个 AI Agent 工具。
 - 打包：`powershell -ExecutionPolicy Bypass -File scripts\build-utools-plugin.ps1`，产物为 `dist\TodoSuper-utools-plugin-0.1.0.zip`（**供官方 uTools 开发者工具导入的源码包**，不是 `.upxs` 离线安装包）。
 - 本地加载：安装官方「uTools 开发者工具」后导入 `apps/utools-plugin/plugin.json`，点击「安装（开发模式）」再点「打开」；正式分发需用开发者工具构建 `.upxs` 并发布到插件市场。
-- 当前验证（2026-12-23，uTools 8.0.2 真机）：已在官方开发者工具里创建开发项目（应用 ID `zg19zfyx`）、导入 `apps/utools-plugin/plugin.json` 并开发模式安装；插件主窗口正常打开，输入 `写周报 明天 !高 #工作 @30m` 后正确解析并新增为「高」优先级、明天到期、`#工作` 标签、30 分钟预估的任务。截图见 [`docs/utools-plugin-running.png`](docs/utools-plugin-running.png)。
-- 已通过自动化测试（14 项）但**尚未在真实 uTools 宿主里逐项手测**：悬浮便签窗口 `utools.createBrowserWindow`、uTools 原生通知，以及 11 个 `todo_*` 工具在宿主内的注册/调用。另外尚未构建 `.upxs` 离线包或提交插件市场审核；目前是本机可用的开发模式安装。
+- 当前验证（2026-12-23，uTools 8.0.2 真机）：已在官方开发者工具里创建开发项目（应用 ID `zg19zfyx`）、导入 `apps/utools-plugin/plugin.json` 并开发模式安装。主窗口正常渲染、解析并新增自然语言任务；**修复了图标按钮点击与侧栏底部功能按钮被挤压的问题，实测主题切换、设置弹窗、便签创建/新增/勾选完成、提醒轮询调用 `utools.showNotification` 并 ACK 均正常**。主界面截图 [`docs/utools-plugin-main.png`](docs/utools-plugin-main.png)、深色主题 [`docs/utools-plugin-dark.png`](docs/utools-plugin-dark.png)、置顶便签 [`docs/utools-plugin-sticky.png`](docs/utools-plugin-sticky.png)。
+- 自动化测试 16 项全部通过（`node --test apps/utools-plugin/tests/plugin.test.js`），包括真实启动无窗口后端、11 个工具全链路、提醒失败重试和本轮两个 UI 回归项。
+- **尚未完成的部分**：11 个 `todo_*` 工具的真实宿主内 AI 调用、Windows 原生通知气泡的目视确认、官方 `.upxs` 离线包与插件市场上架。目前是本机开发模式可用的工程源码包。
 
 ## 仓库结构
 
