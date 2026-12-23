@@ -1,17 +1,17 @@
 # TodoSuper 开发进度 / 交接记录
 
-更新时间：2026-12-23 19:22（北京时间）。本文件以当前代码、构建产物与测试结果为准，替代此前过时的控制台草稿。
+更新时间：2026-12-23 19:56（北京时间）。本文件以当前代码、构建产物与测试结果为准，替代此前过时的控制台草稿。
 
 ## 结论先行
 
-TodoSuper 的四个阶段目标（uTools 离线包、独立桌面 MCP+Skill、安装/更新/自启、重要×紧急双轴）已经实现并做了自动化/隔离验证。**uTools 官方 `.upxs` 已在本机官方开发者工具生成并安装成功；未提交上架。** 真实 GitHub Release 尚不存在，所以「发现新版本 → 实际网络下载 → 自动退出替换重启」的线上整链路还没发生；更新器的校验、替换、拒绝与回滚已用真实打包文件构造的 9.9.9 测试版本完成隔离端到端验证。按用户要求，Windows 通知气泡目视、桌面窗口逐项手测、uTools 内置 AI 自然语言选工具均不做。追加修复了桌面任务栏/托盘图标：PE 内嵌多尺寸图标资源、同时设置 `ICON_SMALL` 与 `ICON_BIG`、托盘改用同一份内嵌资源；绿色包与安装包已重建，详见下方「图标修复」。
+TodoSuper 的四个阶段目标（uTools 离线包、独立桌面 MCP+Skill、安装/更新/自启、重要×紧急双轴）已经实现并做了自动化/隔离验证。**uTools 官方 `.upxs` 已在本机官方开发者工具生成并安装成功；未提交上架。** 真实 GitHub Release 尚不存在，所以「发现新版本 → 实际网络下载 → 自动退出替换重启」的线上整链路还没发生；更新器的校验、替换、拒绝与回滚已用真实打包文件构造的 9.9.9 测试版本完成隔离端到端验证。按用户要求，Windows 通知气泡目视、桌面窗口逐项手测、uTools 内置 AI 自然语言选工具均不做。追加修复了桌面任务栏/托盘图标：PE 内嵌多尺寸图标资源、同时设置 `ICON_SMALL` 与 `ICON_BIG`、托盘改用同一份内嵌资源；绿色包与安装包已重建，详见下方「图标修复」。**19:55 又完成了展示形式架构改造并重建了桌面绿色包、安装包与 uTools 源码包；`dist/TodoSuper-0.1.0.upxs` 仍是 18:26 的官方工具构建（不包含这次展示形式改造），需要在官方开发者工具重新打包后才是新版离线安装包。**
 
 ## 交付物（dist/ 不入 git，可重建）
 
 - `dist/TodoSuper-0.1.0.upxs`：官方 uTools 8.0.2 开发者工具构建的离线包（2,397,324 bytes，SHA-256 `efc1399987c2e2d5b212c4f95b1166e1e94c0409a2fb0a64604cf3aef6cee0ff`），已在真机「安装」并确认新的 `plugins/unsafe-6ebfd44c86a632de00f04ce2717ac190.asar` 包含 todo-super 插件。证据 `docs/utools-upxs-installed.png`，步骤与上架输入见 `docs/utools-offline-upxs.md`、`docs/utools-upxs-plugin-manifest.json`。
-- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、docs/MCP.md、skills/todosuper/SKILL.md 等；5,531,175 bytes，SHA-256 `4d73db6ab28000820fb59230c9f028cbf7136b98869831aacc4f0d42521cddb3`）。已确认包内 `todo-super.exe` 为图标修复后的新构建（8,861,405 bytes，SHA-256 `6ac142cf745f0ef0e427091c6dc9e5c0b6e19880b997fb1d9d181e5b1eb302d9`）。
-- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`（5,533,284 bytes，SHA-256 `a23daa7487b57d01353bc0988af281693d76d8d966b97abc96128750c19e7ed2`）。已确认 ZIP 内 `todo-super.exe` 与绿色包同为上述新构建。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
-- `dist/TodoSuper-utools-plugin-0.1.0.zip`：uTools 源码包（2,349,039 bytes，SHA-256 `2dd45d30e582bb63be8f6db32138f822a6fbdea5d8c2b24cd51bc278cf12901a`，导入开发者工具用，不是 `.upxs`）。
+- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、docs/MCP.md、skills/todosuper/SKILL.md 等；19:55 重建后 5,536,323 bytes，SHA-256 `863cb90c709e82f3d2e9b1187668e0e0542666866487378ed9b6b81211c89bf9`）。包内 `todo-super.exe` 为含展示形式改造的新构建（8,879,318 bytes，SHA-256 `a3d2fe28785a389541b16abd728d78200fb2ff44759e7605de32b926415f195c`）。
+- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`（19:55 重建后 5,538,432 bytes，SHA-256 `17b7a444d46677c49724eb5f94d12d24e1c85c4776355b8b0da2dbf0b1023b4`）。已确认 ZIP 内 `todo-super.exe` 与绿色包同为上述新构建。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
+- `dist/TodoSuper-utools-plugin-0.1.0.zip`：uTools 源码包（19:55 重建后 2,355,130 bytes，SHA-256 `49f2dde80cdeaaa4866b795a910ab1058e2f1c0122819715a800551a2d1ada5b`，导入开发者工具用，不是 `.upxs`）。内含新构建的 `todosuper-server.exe`（5,776,700 bytes，SHA-256 `c73ab6490961aa5d410a6d2dae6447947e38d1e0816fc3cf17a1be9ff9956782`）。
 - 实际数值/哈希以当前 `dist/` 文件为准；重建会改变 zip 哈希，官方 `.upxs` 不是 `package.ps1` 重新生成的。
 
 ## 功能与实现位置
@@ -59,6 +59,14 @@ TodoSuper 的四个阶段目标（uTools 离线包、独立桌面 MCP+Skill、�
 - 资源/运行时证据（最终 19:21 重建的 exe，SHA-256 `6ac142cf...`）：`ExtractIconExW` 返回图标数 1、large/small 句柄非空；隔离启动最终 release 后真实主窗 `0x360fbe` 的 `WM_GETICON` 小图标、大图标、回退小图标均返回非空 HICON：32×32、32bpp、DIB 32 行、非零 alpha 1008/1024、像素摘要 `93e6c38fc3357ba5`（修复前 `ICON_BIG` 为 NULL）。运行界面任务栏实拍裁剪见 `docs/desktop-icon-taskbar-fixed.png`（蓝底白勾、活动指示条）。
 - 隔离启动采用后台进程 + `SW_SHOWNOACTIVATE`：启动前/后光标均为 (1429,818)，前台窗口保持 `CabinetWClass`（PID 8968）未切走；原有已安装旧进程 PID 11972 未杀、未覆盖默认安装目录。测试用隔离进程均已停止。
 - **托盘实际通知区目视未在本沙箱自动确认**：本会话启动的子进程是 Low integrity（IL RID 0x1000），`Shell_NotifyIcon(ADD)` 返回 `ERROR_ACCESS_DENIED(5)`；日志证明新托盘代码加载到内嵌 HICON（如 hicon=0x2f1042，size=16，非空），但未能以普通用户完整性把 `added=true` 截到。用户在自己正常桌面会话从新 `dist` 启动时才会实际出现在托盘，托盘图标外观属用户手工确认项；先前已安装的 PID 11972 运行旧 exe，不代表此次图标修复。
+
+## 展示形式架构改造（2026-12-23 19:55 追加）
+
+- **分类 vs 展示**：左侧分类决定范围（`all/today/inbox/planned/done/project/tag`），右上角展示形式决定如何呈现（`list/quadrant/board/calendar`）；每个分类的四种展示共用同一份 `state.tasks`。纯展示规则集中在 `apps/ui/layout.js`（`TodoLayout`），Node 可直接测试；`apps/ui/app.js` 的 `applyViewFilter` 只按分类取数：全部用 `/api/tasks?status=all`、已完成为 `status=done`，其余在 `bootstrap.tasks` 的 open 集合里按分类/搜索过滤。`viewToday` 不再塞入四象限或快速添加，日历/看板/四象限不再各自拉取隐藏数据。
+- **各布局**：列表为纯列表；四象限用 `importance`/`urgency` 0–4、≥3 为高（`quadrantPatch` 只在跨格时把目标轴提高到至少 3 或把离开的轴压低到 2，保留另一轴的原高值）；看板改为未完成/已完成/已取消三列，`statusAction` 映射 `open→done` 用 `/complete`（重复任务照常生成下一次）、任何状态回 open 用 `/reopen`（清 `completed_at`），其余用 PATCH；日历追加无日期区，不丢无截止日期任务。拖拽目标列/格带高亮并在拖放后清除。
+- **设置与导航**：`meta` 键 `default_layout`（默认 `list`）、`remember_layout`（默认 `1`）、`last_layout`。开启记忆时优先恢复上次手动选择，切分类保留当前展示；关闭后切分类回默认，手动切换仅临时生效且不写 `last_layout`；修改默认值立即应用并清 `last_layout`。设置页新增「默认展示形式」与「记住上次选择」；旧 `quadrant/board/calendar` 三个视图通过 `migrateLocation` 迁移成「全部 + 对应展示」，旧的手动选择仍可迁移。数字键改为今日/收件箱/计划/全部/已完成；番茄钟、统计是独立工具，不重置展示形式。修复了 `refresh()` 未 `await applyViewFilter()` 导致「全部」首屏/刷新可能只显示 open 任务的竞态；`apps/desktop` 与 `apps/headless` 均嵌入并写出 `layout.js`。
+- **验证**：`cargo test --workspace --offline` 共 29 通过 0 失败；`node --test apps/ui/layout.test.js` 9 通过；`node --test apps/utools-plugin/tests/plugin.test.js` 17 通过。用隔离数据库、debug 版 `todosuper-server.exe` 与 headless Edge 经 CDP 做了真实浏览器端到端（报告 `.tmp/layout-e2e-report.json`，脚本 `.tmp/layout-e2e.cjs`）：**12 项断言组全部通过、浏览器运行时错误 0**，覆盖四布局含已取消/已完成/无日期任务不丢、默认展示即时生效、记忆开/关与刷新恢复、四象限拖拽只改两轴、看板三状态拖拽使用语义接口、重复任务拖到已完成生成下一次（7→8 条且截止日 12-23→12-24）。未做桌面窗口逐项手工验收（按用户要求由用户自测）。
+- **重建**：19:55 `scripts/package.ps1` 重新构建 release 三个 exe 并生成新的绿色包/安装包/uTools 源码包（哈希见上）。官方 `.upxs` 没有随脚本重建，仍是 18:26 的旧 UI 构建；要分发新版 uTools 离线包需用官方开发者工具重新打包。
 
 ## 已知边界 / 不做项
 

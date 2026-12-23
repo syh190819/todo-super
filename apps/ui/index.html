@@ -29,6 +29,8 @@
         <div class="meta" id="view-meta"></div>
       </div>
       <div class="actions">
+        <button class="btn icon" id="btn-pomodoro" title="番茄钟" aria-label="番茄钟" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 1h6v2H9zm3 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm1 9h-2V8h2z"/></svg></button>
+        <button class="btn icon" id="btn-stats" title="统计" aria-label="统计" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 13h4v8H3zm7-6h4v14h-4zm7-4h4v18h-4z"/></svg></button>
         <div class="search-box">
           <svg class="ico-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5zM10 14a4 4 0 1 1 0-8 4 4 0 0 1 0 8z"/></svg><input id="search" placeholder="搜索任务…" /><button id="search-clear" class="search-clear" type="button" title="清空搜索 (Esc)" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
         </div>
@@ -41,6 +43,7 @@
   <div id="modal-root"></div>
   <div class="toasts" id="toasts"></div>
 
+  <script src="/layout.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

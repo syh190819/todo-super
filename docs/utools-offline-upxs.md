@@ -7,6 +7,8 @@
 - SHA-256：`efc1399987c2e2d5b212c4f95b1166e1e94c0409a2fb0a64604cf3aef6cee0ff`。
 - 官方构建暂存输入：`.tmp/utools-upxs-project`（忽略目录，可由 `scripts/build-utools-plugin.ps1` 重建）；插件清单快照见 [utools-upxs-plugin-manifest.json](utools-upxs-plugin-manifest.json)。
 
+> **版本提示（2026-12-23 19:55）**：此 `.upxs` 是 18:26 的构建。之后 UI 已做「分类与展示形式分离 + 可交互四象限/看板/日历 + 默认展示形式与记忆开关」改造并重建了绿色包/安装包/uTools 源码包，但尚未在官方开发者工具中重新打包 `.upxs`；需要新版离线包或上架时，请先刷新 `.tmp/utools-upxs-project`（运行 `scripts/build-utools-plugin.ps1 -OutputDir .tmp/utools-upxs-project`）再按下方步骤重新生成。
+
 ## 本机安装验证（已通过）
 
 1. 把 `.upxs` 文件本体（不是路径文本）放入剪贴板。

@@ -27,6 +27,7 @@
     grid: '<path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/>',
     columns: '<path d="M3 4h4v16H3zm7 0h4v16h-4zm7 0h4v16h-4z"/>',
     calendar: '<path d="M19 3h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 18H5V9h14v12z"/>',
+    dot: '<circle cx="12" cy="12" r="7"/>',
     timer: '<path d="M9 1h6v2H9zm3 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm1 9h-2V8h2z"/>',
     barChart: '<path d="M3 13h4v8H3zm7-6h4v14h-4zm7-4h4v18h-4z"/>',
     folder: '<path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/>',
@@ -62,6 +63,7 @@
   const EMBED = params.get('embed') === 'utools';
   // v2: 「全部」成为默认视图；旧版保存的 ts.view（可能是 today）不再沿用。
   const VIEW_KEY = 'ts.view.v2';
+  const TL = window.TodoLayout;
 
   async function api(method, path, body) {
     const headers = { 'Content-Type': 'application/json' };
@@ -76,7 +78,11 @@
 
   // ------------------------------------------------------------ app state
   const state = {
-    view: params.get('view') || 'all',
+    view: 'all',
+    layout: TL.DEFAULT_LAYOUT,
+    defaultLayout: TL.DEFAULT_LAYOUT,
+    rememberLayout: true,
+    drag: null,
     projectId: null,
     tag: null,
     search: '',
@@ -123,7 +129,7 @@
       state.tasks = b.tasks;
       state.projects = b.projects;
       state.stats = b.stats;
-      applyViewFilter();
+      await applyViewFilter();
     } catch (e) {
       state.error = e.message || String(e);
     } finally {
@@ -139,7 +145,7 @@
       state.tasks = b.tasks;
       state.projects = b.projects;
       state.stats = b.stats;
-      applyViewFilter();
+      await applyViewFilter();
       render();
     } catch (e) { toast(`刷新失败：${e.message}`); }
   }
@@ -157,6 +163,8 @@
     });
   }
 
+  // Category owns the data scope. Layouts never add/remove tasks here: whatever
+  // this function produces is exactly the set every layout must display.
   async function applyViewFilter() {
     const v = state.view;
     const today = todayStr();
@@ -165,7 +173,7 @@
         state.tasks = filterBySearch(await api('GET', '/api/tasks?status=done&limit=200'));
         return;
       }
-      if (v === 'all' || v === 'cancelled') {
+      if (v === 'all') {
         state.tasks = filterBySearch(await api('GET', '/api/tasks?status=all'));
         return;
       }
@@ -180,21 +188,8 @@
         list = list.filter((t) => t.status === 'open' && (state.projectId === 'inbox' ? !t.project_id : t.project_id === state.projectId));
       } else if (v === 'tag') {
         list = list.filter((t) => t.status === 'open' && (t.tags || []).includes(state.tag));
-      } else if (v === 'quadrant') {
-        list = list.filter((t) => t.status === 'open');
-      } else if (v === 'board') {
-        // open tasks + today's completed (so the "今日完成" column has content)
-        const doneToday = await api('GET', '/api/tasks?status=done&limit=100');
-        list = state.bootstrap.tasks.filter((t) => t.status === 'open')
-          .concat(doneToday.filter((t) => (t.completed_at || '').slice(0, 10) === today));
-      } else if (v === 'calendar') {
-        list = list.filter((t) => t.due);
-        // include completed this month for display
-        const done = await api('GET', '/api/tasks?status=done&limit=500');
-        list = list.concat(done.filter((t) => t.due));
-      } else if (v === 'focus' || v === 'stats') {
-        // use all open tasks for pickers
       }
+      // focus/stats and any other category-less utility page use all open tasks.
       state.tasks = filterBySearch(list);
     } catch (e) {
       state.error = e.message || String(e);
@@ -210,9 +205,6 @@
     done: ['已完成', '最近完成的任务'],
     project: ['清单', ''],
     tag: ['标签', ''],
-    quadrant: ['四象限', '艾森豪威尔矩阵：重要程度 ≥ 高，紧急程度 ≥ 紧急'],
-    board: ['看板', '按重要 × 紧急分组 · 今日完成'],
-    calendar: ['日历', '按日期查看任务'],
     focus: ['番茄钟', '专注计时，关联任务'],
     stats: ['统计', '完成趋势、专注时长与连续天数'],
   };
@@ -227,6 +219,7 @@
       title = `# ${state.tag}`;
       meta = '标签视图';
     }
+    if (TL.isCategoryView(state.view)) meta = `${meta ? meta + ' · ' : ''}展示形式：${TL.layoutLabel(state.layout)}`;
     if (state.search.trim()) meta = `搜索「${state.search.trim()}」 · ${meta}`;
     return { title, meta };
   }
@@ -265,13 +258,6 @@
         ${navItem('inbox', 'inbox', '收件箱', c.inbox)}
         ${navItem('planned', 'event', '计划', c.planned)}
         ${navItem('done', 'checkCircle', '已完成', c.done)}
-      </div>
-      <div class="nav-group">
-        ${navItem('quadrant', 'grid', '四象限')}
-        ${navItem('board', 'columns', '看板')}
-        ${navItem('calendar', 'calendar', '日历')}
-        ${navItem('focus', 'timer', '番茄钟')}
-        ${navItem('stats', 'barChart', '统计')}
       </div>
       <div class="nav-group">
         <div class="nav-label"><span>清单</span><button id="btn-new-project" title="新建清单">${svgIcon('plus')}</button></div>
@@ -330,7 +316,7 @@
     const p = state.projects.find((x) => x.id === t.project_id);
     const done = t.status === 'done';
     const cancelled = t.status === 'cancelled';
-    return `<div class="task prio-${t.priority || 0} ${done ? 'done' : ''} ${cancelled ? 'done' : ''} ${state.selected === t.id ? 'selected' : ''}" data-task="${esc(t.id)}" draggable="${opts.draggable ? 'true' : 'false'}">
+    return `<div class="task prio-${t.priority || 0} ${done ? 'done' : ''} ${cancelled ? 'done' : ''} ${state.selected === t.id ? 'selected' : ''}" data-task="${esc(t.id)}"${opts.draggable ? ' data-drag-kind="axis"' : ''} draggable="${opts.draggable ? 'true' : 'false'}">
       <button class="check" data-act="toggle" title="${done ? '恢复' : '完成'}">${svgIcon('check')}</button>
       <div class="body">
         <div class="title">${axisBadge('importance', t.id, t)}${axisBadge('urgency', t.id, t)} ${esc(t.title)}</div>
@@ -531,18 +517,18 @@
   function viewToday() {
     const today = todayStr();
     const open = state.tasks.filter((t) => t.status === 'open');
+    if (!open.length) return emptyHTML('今天没有待办', '在上方输入框添加一个任务吧');
     const overdue = open.filter((t) => t.due && t.due < today);
     const due = open.filter((t) => t.due === today);
     const urgent = open.filter((t) => !t.due && isUrgent(t));
     const important = open.filter((t) => !t.due && isImportant(t) && !isUrgent(t));
     const rest = open.filter((t) => !overdue.includes(t) && !due.includes(t) && !urgent.includes(t) && !important.includes(t));
-    let html = quickAddHTML();
-    if (!open.length) return html + emptyHTML('今天没有待办', '在上方输入框添加一个任务吧');
-    html += sectionHTML('已逾期', overdue, { draggable: true });
-    html += sectionHTML('今天到期', due, { draggable: true });
-    html += sectionHTML('紧急 · 无日期', urgent, { draggable: true });
-    html += sectionHTML('重要 · 无日期', important, { draggable: true });
-    if (rest.length) html += sectionHTML('其他未完成', rest, { draggable: true });
+    let html = '';
+    html += sectionHTML('已逾期', overdue);
+    html += sectionHTML('今天到期', due);
+    html += sectionHTML('紧急 · 无日期', urgent);
+    html += sectionHTML('重要 · 无日期', important);
+    if (rest.length) html += sectionHTML('其他未完成', rest);
     return html;
   }
 
@@ -551,44 +537,37 @@
   }
 
   function viewList() {
-    let html = quickAddHTML();
-    if (state.error) return html + emptyHTML('加载失败', state.error);
-    if (!state.tasks.length) return html + emptyHTML('暂无任务', '添加第一个任务，或用搜索查找');
-    html += `<div class="task-list">${state.tasks.map((t) => taskHTML(t, { draggable: state.view === 'project' })).join('')}</div>`;
-    return html;
+    if (!state.tasks.length) return emptyHTML('暂无任务', '添加第一个任务，或用搜索查找');
+    return `<div class="task-list">${state.tasks.map((t) => taskHTML(t)).join('')}</div>`;
   }
 
   function viewQuadrant() {
-    const open = state.tasks.filter((t) => t.status === 'open');
-    const q1 = open.filter((t) => quadOf(t) === 'q1');
-    const q2 = open.filter((t) => quadOf(t) === 'q2');
-    const q3 = open.filter((t) => quadOf(t) === 'q3');
-    const q4 = open.filter((t) => quadOf(t) === 'q4');
-    const quad = (cls, title, sub, list) => `<div class="quad ${cls}"><h3>${title} <small>${sub} · ${list.length}</small></h3>
-      ${list.length ? list.map((t) => taskHTML(t)).join('') : `<div class="empty" style="padding:14px"><p>暂无</p></div>`}</div>`;
-    return quickAddHTML() + `<div class="quad-grid">
-      ${quad('q1', svgIcon('flag') + ' 重要且紧急', '立即做', q1)}
-      ${quad('q2', svgIcon('star') + ' 重要不紧急', '计划做', q2)}
-      ${quad('q3', svgIcon('bolt') + ' 紧急不重要', '尽量简化', q3)}
-      ${quad('q4', svgIcon('archive') + ' 不重要不紧急', '稍后做', q4)}
+    // Same category scope, only a different projection: every task in state.tasks
+    // (including done/cancelled when the category contains them) lands in one cell.
+    const g = TL.partition(state.tasks, 'quadrant');
+    const quad = (key, title, sub, list) => `<div class="quad ${key}" data-quad-zone="${key}">
+      <h3>${title} <small>${sub} · ${list.length}</small></h3>
+      ${list.length ? `<div class="task-list">${list.map((t) => taskHTML(t, { draggable: true })).join('')}</div>` : `<div class="empty quad-empty"><p>暂无 · 可拖入任务</p></div>`}</div>`;
+    return `<div class="quad-grid">
+      ${quad('q1', svgIcon('flag') + ' 重要且紧急', '立即做', g.q1)}
+      ${quad('q2', svgIcon('star') + ' 重要不紧急', '计划做', g.q2)}
+      ${quad('q3', svgIcon('bolt') + ' 紧急不重要', '尽量简化', g.q3)}
+      ${quad('q4', svgIcon('archive') + ' 不重要不紧急', '稍后做', g.q4)}
     </div>`;
   }
 
   function viewBoard() {
-    const today = todayStr();
-    const open = state.tasks.filter((t) => t.status === 'open');
-    const done = state.tasks.filter((t) => t.status === 'done');
-    const colHTML = (title, list, badge) => `<div class="board-col"><h3>${badge} ${title} <span class="count">${list.length}</span></h3>
-      ${list.map((t) => `<div class="board-card" data-task="${esc(t.id)}">
+    const g = TL.partition(state.tasks, 'board');
+    const colHTML = (status, title, list, badge) => `<div class="board-col status-${status}" data-status-col="${status}">
+      <h3>${badge} ${title} <span class="count">${list.length}</span></h3>
+      <div class="board-col-body">${list.map((t) => `<div class="board-card status-${esc(t.status)}" data-task="${esc(t.id)}" data-drag-kind="status" draggable="true" title="点击编辑 · 拖动到其它列改状态">
         <div class="t">${esc(t.title)}</div>
         <div class="m">重·${esc(AXIS_LABELS.importance[axisLevel(t, 'importance')])} · 急·${esc(AXIS_LABELS.urgency[axisLevel(t, 'urgency')])} · ${t.due ? svgIcon('clock') + ' ' + esc(t.due) : '无日期'} ${t.project_id ? '· ' + esc(state.projects.find((x) => x.id === t.project_id)?.name || '') : ''}</div>
-      </div>`).join('') || `<div class="empty" style="padding:12px"><p>暂无</p></div>`}</div>`;
-    return quickAddHTML() + `<div class="board">
-      ${colHTML('立即做（重要且紧急）', open.filter((t) => quadOf(t) === 'q1'), `<span class="prio-dot" style="background:var(--p4)"></span>`)}
-      ${colHTML('计划做（重要不紧急）', open.filter((t) => quadOf(t) === 'q2'), `<span class="prio-dot" style="background:var(--p2)"></span>`)}
-      ${colHTML('尽快处理（紧急不重要）', open.filter((t) => quadOf(t) === 'q3'), `<span class="prio-dot" style="background:var(--p1)"></span>`)}
-      ${colHTML('稍后做（其余）', open.filter((t) => quadOf(t) === 'q4'), `<span class="prio-dot" style="background:var(--p0)"></span>`)}
-      ${colHTML('今日完成', done, svgIcon('checkCircle'))}
+      </div>`).join('') || `<div class="empty board-empty"><p>暂无 · 可拖入任务</p></div>`}</div></div>`;
+    return `<div class="board" aria-label="任务状态看板，可拖动卡片更改状态">
+      ${colHTML('open', '未完成', g.open, svgIcon('dot'))}
+      ${colHTML('done', '已完成', g.done, svgIcon('checkCircle'))}
+      ${colHTML('cancelled', '已取消', g.cancelled, svgIcon('archive'))}
     </div>`;
   }
 
@@ -600,12 +579,8 @@
     const startDow = first.getDay();
     const daysInMonth = new Date(y, m, 0).getDate();
     const prevDays = new Date(y, m - 1, 0).getDate();
-    const byDay = new Map();
-    for (const t of state.tasks) {
-      if (!t.due) continue;
-      if (!byDay.has(t.due)) byDay.set(t.due, []);
-      byDay.get(t.due).push(t);
-    }
+    const groups = TL.partition(state.tasks, 'calendar');
+    const byDay = new Map(Object.entries(groups.dated));
     const cells = [];
     for (let i = 0; i < startDow; i++) cells.push({ day: null, date: `${y}-${pad(m - 1 || 12)}-${pad(prevDays - startDow + i + 1)}`, other: true });
     for (let d = 1; d <= daysInMonth; d++) cells.push({ day: d, date: `${y}-${pad(m)}-${pad(d)}`, other: false });
@@ -622,7 +597,8 @@
         ${list.length > 3 ? `<div class="ev more">+${list.length - 3} 更多</div>` : ''}
       </div>`;
     };
-    return quickAddHTML() + `
+    const undated = groups.undated;
+    return `
       <div class="cal-head">
         <button class="btn icon" id="cal-prev">${svgIcon('chevronLeft')}</button>
         <b>${y} 年 ${m} 月</b>
@@ -633,7 +609,9 @@
       <div class="cal">
         ${['日', '一', '二', '三', '四', '五', '六'].map((d) => `<div class="dow">${d}</div>`).join('')}
         ${cells.map(cellHTML).join('')}
-      </div>`;
+      </div>
+      ${undated.length ? `<div class="section-title">无日期 <span class="line"></span><span>${undated.length}</span></div>
+        <div class="task-list calendar-undated">${undated.map((t) => taskHTML(t)).join('')}</div>` : ''}`;
   }
 
   function viewFocus() {
@@ -717,6 +695,119 @@
       </div>`;
   }
 
+  // ------------------------------------------------------- display layout (UI only)
+  function layoutBarHTML() {
+    const layoutIcon = { list: 'list', quadrant: 'grid', board: 'columns', calendar: 'calendar' };
+    return `<div class="layout-bar" role="toolbar" aria-label="展示形式">
+      <span class="layout-label">展示形式</span>
+      <div class="layout-switch">
+        ${TL.LAYOUTS.map((l) => `<button type="button" class="layout-btn ${state.layout === l ? 'active' : ''}" data-layout="${l}" aria-pressed="${state.layout === l}" title="只改变当前分类的呈现方式">${svgIcon(layoutIcon[l])}<span>${TL.layoutLabel(l)}</span></button>`).join('')}
+      </div>
+      <span class="layout-hint">${state.rememberLayout ? '已记住上次选择' : '每次进入使用默认展示'}</span>
+    </div>`;
+  }
+
+  function viewCategory() {
+    let html = layoutBarHTML();
+    if (state.error) return html + quickAddHTML() + emptyHTML('加载失败', state.error);
+    html += quickAddHTML();
+    if (state.layout === 'quadrant') return html + viewQuadrant();
+    if (state.layout === 'board') return html + viewBoard();
+    if (state.layout === 'calendar') return html + viewCalendar();
+    if (state.view === 'today') return html + viewToday();
+    return html + viewList();
+  }
+
+  async function readMeta(key) {
+    try {
+      const r = await api('GET', `/api/meta?key=${enc(key)}`);
+      return r && typeof r.value === 'string' && r.value !== '' ? r.value : null;
+    } catch { return null; }
+  }
+
+  async function writeMeta(key, value) {
+    try {
+      await api('POST', '/api/meta', { key, value });
+      return true;
+    } catch (e) {
+      toast(`保存展示设置失败：${e.message || e}`);
+      return false;
+    }
+  }
+
+  async function loadLayoutSettings(legacyLayout) {
+    const [d, r, l] = await Promise.all([readMeta('default_layout'), readMeta('remember_layout'), readMeta('last_layout')]);
+    state.defaultLayout = TL.normalizeDefault(d);
+    state.rememberLayout = r === null ? true : r !== '0';
+    const last = TL.isLayout(l) ? l : null;
+    const before = last || (TL.isLayout(legacyLayout) ? legacyLayout : null);
+    state.layout = TL.resolveInitialLayout({ defaultLayout: state.defaultLayout, rememberLayout: state.rememberLayout, lastLayout: before, legacyLayout });
+    if (state.rememberLayout && !last && TL.isLayout(before)) await writeMeta('last_layout', before);
+  }
+
+  async function setLayout(layout) {
+    if (!TL.isLayout(layout) || state.layout === layout) return;
+    state.layout = layout;
+    if (state.rememberLayout) await writeMeta('last_layout', layout);
+    render();
+  }
+
+  async function setDefaultLayout(layout) {
+    if (!TL.isLayout(layout)) return false;
+    if (!(await writeMeta('default_layout', layout))) return false;
+    state.defaultLayout = layout;
+    state.layout = layout;
+    await writeMeta('last_layout', '');
+    render();
+    return true;
+  }
+
+  async function setRememberLayout(on) {
+    if (!(await writeMeta('remember_layout', on ? '1' : '0'))) return false;
+    state.rememberLayout = on;
+    if (on) {
+      await writeMeta('last_layout', state.layout);
+    } else {
+      state.layout = state.defaultLayout;
+      await writeMeta('last_layout', '');
+    }
+    render();
+    return true;
+  }
+
+  async function moveTaskStatus(id, to) {
+    const t = state.tasks.find((x) => x.id === id) || state.bootstrap.tasks.find((x) => x.id === id) || (state.bootstrap.done_today || []).find((x) => x.id === id);
+    const action = t ? TL.statusAction(t.status, to) : null;
+    if (!action) return;
+    try {
+      if (action.method === 'POST') {
+        const out = await api('POST', `/api/tasks/${enc(id)}${action.suffix}`, {});
+        if (action.suffix === '/reopen') toast(`已恢复「${t.title}」`);
+        else if (out?.spawned) toast('已完成，并生成了下一次重复任务');
+        else toast(`已完成「${t.title}」`);
+      } else {
+        await api('PATCH', `/api/tasks/${enc(id)}`, action.body);
+        toast(to === 'cancelled' ? `已取消「${t.title}」` : `已完成「${t.title}」`);
+      }
+      await reloadTasksOnly();
+    } catch (e) {
+      toast(`移动失败：${e.message || e}`);
+    }
+  }
+
+  async function moveTaskQuadrant(id, target) {
+    const t = state.tasks.find((x) => x.id === id) || state.bootstrap.tasks.find((x) => x.id === id);
+    const patch = t ? TL.quadrantPatch(t, target) : null;
+    if (!patch) return;
+    try {
+      await api('PATCH', `/api/tasks/${enc(id)}`, patch);
+      toast('已更新重要程度与紧急程度');
+      await reloadTasksOnly();
+    } catch (e) {
+      toast(`移动失败：${e.message || e}`);
+    }
+  }
+
   // ------------------------------------------------------------ render
   function render() {
     // Preserve what the user is typing in the quick-add box across re-renders
@@ -730,20 +821,13 @@
     $('#view-title').textContent = vm.title;
     $('#view-meta').textContent = vm.meta;
     const content = $('#content');
-    const html = (() => {
-      if (state.loading && !state.tasks.length) return `<div class="loading">加载中…</div>`;
-      switch (state.view) {
-        case 'today': return viewToday();
-        case 'quadrant': return viewQuadrant();
-        case 'board': return viewBoard();
-        case 'calendar': return viewCalendar();
-        case 'focus': return viewFocus();
-        case 'stats': return viewStats();
-        default: return viewList();
-      }
-    })();
+    for (const [id, view] of [['#btn-pomodoro', 'focus'], ['#btn-stats', 'stats']]) {
+      const b = $(id);
+      if (b) { b.classList.toggle('active', state.view === view); b.setAttribute('aria-pressed', String(state.view === view)); }
+    }
+    const html = TL.isCategoryView(state.view) ? viewCategory() : (state.view === 'focus' ? viewFocus() : viewStats());
     content.innerHTML = html;
-    // Every view that shows the quick-add box (lists, board, calendar, quadrant) shares this wiring.
+    // Every category shows the quick-add box above whatever presentation is selected.
     if ($('#quick-input')) {
       bindQuickAdd();
       if (keepQuickFocus) {
@@ -786,7 +870,11 @@
         render();
         return;
       }
-      if (target.dataset.tag) { clearSearch(); state.view = 'tag'; state.tag = target.dataset.tag; await applyViewFilter(); render(); return; }
+      if (target.dataset.tag) {
+        clearSearch(); state.view = 'tag'; state.tag = target.dataset.tag;
+        state.layout = TL.layoutOnCategoryEnter({ rememberLayout: state.rememberLayout, defaultLayout: state.defaultLayout, currentLayout: state.layout });
+        await applyViewFilter(); render(); return;
+      }
       const taskEl = target.closest('[data-task]');
       if (!taskEl) return;
       const id = taskEl.dataset.task;
@@ -826,9 +914,9 @@
         saveJSON('ts.focus', state.focus); render(); return;
       }
       // board card click -> edit
-      if (state.view === 'board') { const t = state.tasks.find((x) => x.id === id); if (t) openModal(t); return; }
+      if (state.layout === 'board' && TL.isCategoryView(state.view)) { const t = state.tasks.find((x) => x.id === id); if (t) openModal(t); return; }
       // calendar event click -> edit
-      if (state.view === 'calendar') { const t = state.tasks.find((x) => x.id === id); if (t) openModal(t); return; }
+      if (state.layout === 'calendar' && TL.isCategoryView(state.view)) { const t = state.tasks.find((x) => x.id === id); if (t) openModal(t); return; }
     };
     content.onchange = async (e) => {
       const sel = e.target.closest?.('select[data-axis-task]');
@@ -846,6 +934,45 @@
         toast(`修改失败：${err.message}`);
       }
     };
+    // Drag & drop is a progressive enhancement: only the native projections
+    // expose zones (quadrant cells / status columns). Releasing anywhere else
+    // simply clears the highlight and changes nothing.
+    const clearDrag = () => {
+      content.querySelectorAll('.drag-over, .dragging').forEach((el) => el.classList.remove('drag-over', 'dragging'));
+    };
+    content.ondragstart = (e) => {
+      const el = e.target.closest?.('[data-drag-kind][draggable="true"]');
+      if (!el) return;
+      state.drag = { kind: el.dataset.dragKind, id: el.dataset.task };
+      el.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', el.dataset.task || ''); } catch {}
+      }
+    };
+    content.ondragover = (e) => {
+      const drag = state.drag;
+      if (!drag) return;
+      const zone = drag.kind === 'status' ? e.target.closest?.('[data-status-col]') : e.target.closest?.('[data-quad-zone]');
+      if (!zone) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      content.querySelectorAll('.drag-over').forEach((el) => { if (el !== zone) el.classList.remove('drag-over'); });
+      zone.classList.add('drag-over');
+    };
+    content.ondrop = async (e) => {
+      const drag = state.drag;
+      if (!drag) return;
+      const zone = drag.kind === 'status' ? e.target.closest?.('[data-status-col]') : e.target.closest?.('[data-quad-zone]');
+      if (!zone) return;
+      e.preventDefault();
+      const target = drag.kind === 'status' ? zone.dataset.statusCol : zone.dataset.quadZone;
+      state.drag = null;
+      clearDrag();
+      if (drag.kind === 'status') await moveTaskStatus(drag.id, target);
+      else await moveTaskQuadrant(drag.id, target);
+    };
+    content.ondragend = () => { state.drag = null; clearDrag(); };
   }
 
   // ------------------------------------------------------------ modal (edit/create)
@@ -1008,6 +1135,18 @@
           <button id="s-dark" class="${dark ? 'on' : ''}">深色</button>
         </div>
       </div>
+      <div class="field"><label>默认展示形式 <small>启动或进入分类时的基准呈现，只影响怎么展示，不改变任务范围</small></label>
+        <div class="prio-row layout-setting-row">
+          ${TL.LAYOUTS.map((l) => `<button type="button" data-default-layout="${l}" class="${state.defaultLayout === l ? 'on' : ''}">${TL.layoutLabel(l)}</button>`).join('')}
+        </div>
+      </div>
+      <div class="field"><label>记住上次选择</label>
+        <div class="prio-row">
+          <button type="button" id="s-remember-on" class="${state.rememberLayout ? 'on' : ''}">开启</button>
+          <button type="button" id="s-remember-off" class="${!state.rememberLayout ? 'on' : ''}">关闭</button>
+        </div>
+        <div class="mcp-note">开启：在分类内切换列表、四象限、看板或日历后记住这次选择，下次启动或进入分类继续沿用。关闭：每次启动或进入分类都使用上面的默认展示形式。修改默认展示形式会立即应用，并清除之前记住的选择。</div>
+      </div>
       <div class="field"><label>导出</label>
         <div class="prio-row" style="flex-wrap:wrap;gap:6px">
           <button class="btn" data-exp="json">JSON（完整备份）</button>
@@ -1031,6 +1170,18 @@
     const setTheme = (t) => { applyTheme(t, true); openSettings(); };
     $('#s-light').onclick = () => setTheme('light');
     $('#s-dark').onclick = () => setTheme('dark');
+    root.querySelectorAll('[data-default-layout]').forEach((b) => b.onclick = async () => {
+      const l = b.dataset.defaultLayout;
+      if (await setDefaultLayout(l)) { openSettings(); toast(`默认展示形式已设为「${TL.layoutLabel(l)}」`); }
+    });
+    $('#s-remember-on').onclick = async () => {
+      if (state.rememberLayout) return;
+      if (await setRememberLayout(true)) { openSettings(); toast('已开启：沿用上次选择'); }
+    };
+    $('#s-remember-off').onclick = async () => {
+      if (!state.rememberLayout) return;
+      if (await setRememberLayout(false)) { openSettings(); toast(`已关闭：使用默认展示「${TL.layoutLabel(state.defaultLayout)}」`); }
+    };
     root.querySelectorAll('[data-exp]').forEach((b) => b.onclick = async () => {
       try {
         const fmt = b.dataset.exp;
@@ -1165,12 +1316,24 @@
 
   // ------------------------------------------------------------ nav & global events
   document.addEventListener('click', async (e) => {
+    const layoutBtn = e.target.closest?.('[data-layout]');
+    if (layoutBtn) { await setLayout(layoutBtn.dataset.layout); return; }
+    const utilityBtn = e.target.closest?.('#btn-pomodoro, #btn-stats');
+    if (utilityBtn) {
+      clearSearch();
+      state.view = utilityBtn.id === 'btn-pomodoro' ? 'focus' : 'stats';
+      saveJSON(VIEW_KEY, { view: state.view, projectId: state.projectId, tag: state.tag });
+      await applyViewFilter();
+      render();
+      return;
+    }
     const nav = e.target.closest('[data-nav]');
     if (nav) {
       clearSearch();
       state.view = nav.dataset.nav;
       if (state.view === 'project') state.projectId = nav.dataset.extra;
       if (state.view === 'tag') state.tag = nav.dataset.extra;
+      if (TL.isCategoryView(state.view)) state.layout = TL.layoutOnCategoryEnter({ rememberLayout: state.rememberLayout, defaultLayout: state.defaultLayout, currentLayout: state.layout });
       saveJSON(VIEW_KEY, { view: state.view, projectId: state.projectId, tag: state.tag });
       await applyViewFilter();
       render();
@@ -1202,14 +1365,21 @@
         state.view = 'all';
         state.projectId = null;
         state.tag = null;
+        state.layout = TL.layoutOnCategoryEnter({ rememberLayout: state.rememberLayout, defaultLayout: state.defaultLayout, currentLayout: state.layout });
         saveJSON(VIEW_KEY, { view: state.view, projectId: state.projectId, tag: state.tag });
       }
       applyViewFilter().then(render).then(() => { $('#quick-input')?.focus(); });
     });
     window.addEventListener('ts:goto', (e) => {
       clearSearch();
-      const v = e.detail || 'focus';
-      state.view = v;
+      const loc = TL.migrateLocation(e.detail || 'focus');
+      state.view = loc.view;
+      state.projectId = loc.projectId || null;
+      state.tag = loc.tag || null;
+      if (TL.isCategoryView(state.view)) {
+        if (loc.layout) state.layout = loc.layout;
+        state.layout = TL.layoutOnCategoryEnter({ rememberLayout: state.rememberLayout, defaultLayout: state.defaultLayout, currentLayout: state.layout });
+      }
       applyViewFilter().then(render);
     });
     // Desktop pushes ts:refresh when a reminder fires; never re-render underneath
@@ -1268,7 +1438,8 @@
     // 1..5 switch main views
     if (!mod && !e.target.matches('input,textarea,select') && /^[1-5]$/.test(e.key)) {
       clearSearch();
-      state.view = ['today', 'inbox', 'planned', 'quadrant', 'focus'][Number(e.key) - 1];
+      state.view = ['today', 'inbox', 'planned', 'all', 'done'][Number(e.key) - 1];
+      state.layout = TL.layoutOnCategoryEnter({ rememberLayout: state.rememberLayout, defaultLayout: state.defaultLayout, currentLayout: state.layout });
       applyViewFilter().then(render);
     }
   });
@@ -1306,7 +1477,15 @@
     try { const h = await api('GET', '/api/health'); $('#ver').textContent = 'v' + (h.version || ''); } catch {}
     try {
       const sv = loadJSON(VIEW_KEY, null);
-      if (!params.get('view') && sv?.view) { state.view = sv.view; state.projectId = sv.projectId || null; state.tag = sv.tag || null; }
+      const raw = params.get('view') ? { view: params.get('view') } : (sv || {});
+      const loc = TL.migrateLocation(raw);
+      state.view = loc.view;
+      state.projectId = loc.projectId || null;
+      state.tag = loc.tag || null;
+      await loadLayoutSettings(loc.layout);
+      const queryLayout = params.get('layout');
+      if (TL.isLayout(queryLayout)) state.layout = queryLayout;
+      saveJSON(VIEW_KEY, { view: state.view, projectId: state.projectId, tag: state.tag });
       try { localStorage.removeItem('ts.view'); } catch {} // drop the legacy saved view (old default was today)
     } catch {}
     await refresh();

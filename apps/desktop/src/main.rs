@@ -39,6 +39,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
 const UI_INDEX: &str = include_str!("../../ui/index.html");
 const UI_APP: &str = include_str!("../../ui/app.js");
+const UI_LAYOUT: &str = include_str!("../../ui/layout.js");
 const UI_CSS: &str = include_str!("../../ui/style.css");
 const UI_STICKY: &str = include_str!("../../ui/sticky.html");
 /// Numeric resource id of the icon group embedded by `build.rs` (1 ICON ...).
@@ -634,6 +635,7 @@ fn main() {
     let _ = std::fs::create_dir_all(&ui_dir);
     let _ = std::fs::write(ui_dir.join("index.html"), UI_INDEX);
     let _ = std::fs::write(ui_dir.join("app.js"), UI_APP);
+    let _ = std::fs::write(ui_dir.join("layout.js"), UI_LAYOUT);
     let _ = std::fs::write(ui_dir.join("style.css"), UI_CSS);
     let _ = std::fs::write(ui_dir.join("sticky.html"), UI_STICKY);
 

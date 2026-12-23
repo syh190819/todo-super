@@ -10,9 +10,10 @@
 ## 功能
 
 - 自然语言快速添加：`明天下午3点交报告 #工作 !高 @30m`、`每天`、`每周三`、`2天后`、`工作日` 等
-- 视图：今日 / 收件箱 / 计划 / 全部 / 已完成 / 四象限 / 看板 / 日历 / 番茄钟 / 统计
-- 清单（项目）与标签、优先级（P0–P4）、到期日 + 时间、提醒、重复规则、预估时长
-- **重要 × 紧急双轴**：每项任务有独立的 `importance` / `urgency`（0–4），四象限与优先级筛选按双轴计算，旧的单优先级输入仍兼容并迁移；自然语言用 `?重要` / `!紧急` 等标记
+- **分类与展示分离**：左侧只选任务范围（今日 / 收件箱 / 计划 / 全部 / 已完成 / 清单 / 标签）；每个分类都可在顶部切换 **列表 / 四象限 / 看板 / 日历**，四种展示始终呈现同一批任务，不因切换布局而丢失已完成、已取消或无日期任务。番茄钟与统计是独立工具页。
+- **重要 × 紧急双轴**：每项任务有独立的 `importance` / `urgency`（0–4）。四象限以 ≥3 为高：重要且紧急 / 重要不紧急 / 紧急不重要 / 都不紧急；从卡片横向拖到另一象限只调整两轴，保留目标轴上已有的高等级。旧的单优先级输入仍兼容并迁移；自然语言用 `?重要` / `!紧急` 等标记
+- **可交互看板与设置**：看板按未完成 / 已完成 / 已取消三列，跨列拖拽走 `complete` / `reopen` / PATCH 语义（重复任务完成后照常生成下一次）；日历额外显示无日期区。设置可指定默认展示形式，并决定是否记住上次选择；关闭记忆时切到别的展示只临时生效，进入任意分类回到默认。
+- 清单（项目）与标签、旧优先级（P0–P4）兼容、到期日 + 时间、提醒、重复规则、预估时长
 - 番茄钟专注计时（含休息、统计），统计页查看完成趋势
 - 桌面外壳：系统托盘、全局快捷键 `Ctrl+Alt+S` 呼出置顶便签悬浮窗、到期气泡提醒
 - 主题：浅色 / 深色一键切换，**原生标题栏与窗口边框随主题变色**（Windows 11 DWM caption/border/text 颜色；Win10 沉浸式暗色）
@@ -49,7 +50,7 @@ cargo build --release -p todo-super
 
 - 插件内置无窗口后端 `todosuper-server.exe`，默认与桌面版共享 `%APPDATA%\TodoSuper\todos.db`，两端数据互通。
 - 支持 uTools 入口指令（`TodoSuper`、`待办`、`待办清单`、`todos` 等）、悬浮便签自定义窗口、uTools 通知提醒与 11 个 AI Agent 工具。
-- 打包：`powershell -ExecutionPolicy Bypass -File scripts\build-utools-plugin.ps1` 生成 `dist\TodoSuper-utools-plugin-0.1.0.zip`（源码包）；正式离线包 `dist\TodoSuper-0.1.0.upxs` 由官方 uTools 开发者工具 8.0.2 在本机构建并于真机安装成功，步骤、哈希与上架前材料见 [docs/utools-offline-upxs.md](docs/utools-offline-upxs.md) 和 [docs/utools-upxs-plugin-manifest.json](docs/utools-upxs-plugin-manifest.json)。
+- 打包：`powershell -ExecutionPolicy Bypass -File scripts\build-utools-plugin.ps1` 生成 `dist\TodoSuper-utools-plugin-0.1.0.zip`（源码包，19:55 已随展示形式改造重建）；正式离线包 `dist\TodoSuper-0.1.0.upxs` 由官方 uTools 开发者工具 8.0.2 在本机构建并于真机安装成功（仍是 18:26 的旧 UI 构建，重新打包步骤见 [docs/utools-offline-upxs.md](docs/utools-offline-upxs.md)；上架前材料见 [docs/utools-upxs-plugin-manifest.json](docs/utools-upxs-plugin-manifest.json)）。
 - 本地加载：也可以在官方「uTools 开发者工具」导入 `apps/utools-plugin/plugin.json` 后用开发模式打开。`.upxs` 已做离线安装验证并准备好上架信息，但**没有提交到插件市场**（需要开发者账号本人操作）。
 - 当前验证（2026-12-23，uTools 8.0.2 真机）：已在官方开发者工具里创建开发项目（应用 ID `zg19zfyx`）、导入 `apps/utools-plugin/plugin.json` 并开发模式安装。主窗口正常渲染、解析并新增自然语言任务；**修复了图标按钮点击与侧栏底部功能按钮被挤压的问题，实测主题切换、设置弹窗、便签创建/新增/勾选完成、提醒轮询调用 `utools.showNotification` 并 ACK 均正常**。主界面截图 [`docs/utools-plugin-main.png`](docs/utools-plugin-main.png)、深色主题 [`docs/utools-plugin-dark.png`](docs/utools-plugin-dark.png)、置顶便签 [`docs/utools-plugin-sticky.png`](docs/utools-plugin-sticky.png)。
 - 自动化测试 17 项全部通过（`node --test apps/utools-plugin/tests/plugin.test.js`），包括真实启动无窗口后端、11 个工具全链路、提醒失败重试、双轴解析与 UI 回归项。
