@@ -54,6 +54,7 @@ impl Api {
             ("POST", "/api/projects") => return self.create_project(body),
             ("GET", "/api/stats") => return self.stats(),
             ("GET", "/api/parse") => return self.parse_nl(&q),
+            ("GET", "/api/reminders/due") => return self.reminders_due(&q),
             ("GET", "/api/search") => return self.list(&q),
             ("GET", "/api/export") => return self.export(&q),
             ("GET", "/api/meta") => return self.get_meta(&q),
@@ -82,6 +83,7 @@ impl Api {
                 ("POST", "complete") => self.complete(id),
                 ("POST", "reopen") => self.reopen(id),
                 ("POST", "move") => self.move_task(id, body),
+                ("POST", "reminder/ack") => self.ack_reminder(id),
                 ("POST", "focus/start") => self.focus_start(id, body),
                 ("POST", "focus/stop") => self.focus_stop(id, body),
                 _ => (404, JSON, err("not found")),
@@ -393,6 +395,32 @@ impl Api {
         match self.store.stop_focus_for_task(id) {
             Ok(s) => (200, JSON, json!(s).to_string()),
             Err(e) => (400, JSON, err(&e.to_string())),
+        }
+    }
+
+    /// Tasks whose reminder time has arrived and which have not been acknowledged yet.
+    /// `within` (minutes, 0..=1440, default 0) looks ahead; a plugin can call this
+    /// periodically and acknowledge each delivered reminder so it fires exactly once.
+    fn reminders_due(&self, q: &Q) -> (u16, &'static str, String) {
+        let within = q
+            .get("within")
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(0)
+            .clamp(0, 1440);
+        match self.store.due_reminders(within) {
+            Ok(tasks) => (200, JSON, json!({ "tasks": tasks }).to_string()),
+            Err(e) => (500, JSON, err(&e.to_string())),
+        }
+    }
+
+    fn ack_reminder(&self, id: &str) -> (u16, &'static str, String) {
+        match self.store.get_task(id) {
+            Err(Error::NotFound(_)) => (404, JSON, err("任务不存在")),
+            Err(e) => (500, JSON, err(&e.to_string())),
+            Ok(_) => match self.store.mark_reminded(id) {
+                Ok(()) => (200, JSON, r#"{"ok":true}"#.to_string()),
+                Err(e) => (500, JSON, err(&e.to_string())),
+            },
         }
     }
 }

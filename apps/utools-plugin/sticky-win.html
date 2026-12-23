@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TodoSuper 便签</title>
+  <style>
+    :root {
+      --line: rgba(255, 255, 255, .10);
+      --text: #e9ecf1;
+      --muted: #9aa3b2;
+      --ok: #35b37e;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    body {
+      font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      font-size: 13px; color: var(--text);
+    }
+    .wrap {
+      height: 100vh; display: flex; flex-direction: column;
+      background: rgba(24, 27, 33, .90);
+      border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+      backdrop-filter: blur(14px);
+    }
+    .head {
+      display: flex; align-items: center; gap: 8px; flex: none;
+      height: 44px; padding: 0 12px; user-select: none;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,0));
+      /* Frameless window: the native drag region is the header. */
+      -webkit-app-region: drag;
+    }
+    .head .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .head .title { font-weight: 600; letter-spacing: .2px; }
+    .head .count { color: var(--muted); font-size: 12px; }
+    .head .sp { flex: 1; }
+    .head button {
+      -webkit-app-region: no-drag;
+      border: 0; background: transparent; color: var(--muted);
+      width: 26px; height: 26px; border-radius: 7px; cursor: pointer;
+      display: grid; place-items: center; padding: 0;
+    }
+    .head button:hover { background: rgba(255,255,255,.08); color: var(--text); }
+    .head button svg { width: 15px; height: 15px; display: block; }
+    iframe { flex: 1; width: 100%; border: 0; background: transparent; display: block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <span class="dot"></span>
+      <span class="title">待办便签</span>
+      <span class="count" id="count"></span>
+      <span class="sp"></span>
+      <button id="btn-refresh" title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.7 6.3A8 8 0 1 0 20 12h-2a6 6 0 1 1-1.8-4.2L13 11h7V4z"/></svg></button>
+      <button id="btn-close" title="隐藏便签" aria-label="隐藏便签"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+    </div>
+    <iframe id="frame" title="TodoSuper 悬浮便签" src="about:blank"></iframe>
+  </div>
+  <script>
+  (() => {
+    'use strict';
+    const host = window.todoStickyHost || {
+      onInit() {},
+      hide() { try { window.close(); } catch (_) {} },
+      openMain() {},
+    };
+    const frame = document.getElementById('frame');
+    const countEl = document.getElementById('count');
+    let currentUrl = '';
+    host.onInit((data) => {
+      if (data && data.url && data.url !== currentUrl) { currentUrl = data.url; frame.src = data.url; }
+    });
+    window.addEventListener('message', (e) => {
+      const d = e.data || {};
+      if (d.type === 'ts-sticky-count') {
+        countEl.textContent = d.count > 0 ? `${d.count} 项` : '';
+      } else if (d.type === 'ts-sticky-close') {
+        host.hide();
+      } else if (d.type === 'ts-sticky-open-main') {
+        host.openMain();
+      }
+    });
+    document.getElementById('btn-refresh').onclick = () => {
+      try { frame.contentWindow.postMessage({ type: 'ts-sticky-refresh' }, '*'); } catch (_) {}
+    };
+    document.getElementById('btn-close').onclick = () => host.hide();
+  })();
+  </script>
+</body>
+</html>

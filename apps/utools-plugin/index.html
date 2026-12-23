@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TodoSuper</title>
+  <style>
+    :root { color-scheme: dark; --bg: #10131a; --panel: #171b24; --text: #e9ecf1; --muted: #9aa3b2; --accent: #6b9bff; --danger: #ff6b6b; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
+    body { font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; font-size: 14px; }
+    #frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); opacity: 0; transition: opacity .18s ease; }
+    #frame.ready { opacity: 1; }
+    #status {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(900px 420px at 50% 12%, rgba(107,155,255,.12), transparent 60%), var(--bg);
+      z-index: 2; transition: opacity .18s ease;
+    }
+    #status.hidden { opacity: 0; pointer-events: none; }
+    .card { max-width: 520px; padding: 28px 32px; text-align: center; }
+    .logo {
+      width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 16px;
+      background: linear-gradient(135deg, #2f6fed, #7b5cff); display: grid; place-items: center;
+      color: #fff; font-weight: 800; font-size: 26px; box-shadow: 0 10px 30px rgba(47,111,237,.35);
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
+    .sub { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+    .spinner { width: 20px; height: 20px; margin: 20px auto 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.14); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error { margin-top: 14px; padding: 12px 14px; text-align: left; background: rgba(255,107,107,.08); border: 1px solid rgba(255,107,107,.25); border-radius: 10px; color: #ffc9c9; font-size: 12.5px; line-height: 1.65; word-break: break-word; white-space: pre-wrap; display: none; }
+    .error.show { display: block; }
+    .actions { margin-top: 16px; display: none; justify-content: center; gap: 10px; }
+    .actions.show { display: flex; }
+    button {
+      border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); color: var(--text);
+      border-radius: 9px; padding: 8px 18px; font: inherit; font-size: 13px; cursor: pointer;
+    }
+    button:hover { background: rgba(255,255,255,.09); }
+    button.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+    button.primary:hover { filter: brightness(1.08); }
+    button:disabled { opacity: .5; cursor: default; }
+  </style>
+</head>
+<body>
+  <iframe id="frame" title="TodoSuper" src="about:blank"></iframe>
+  <div id="status">
+    <div class="card">
+      <div class="logo">✓</div>
+      <h1>TodoSuper</h1>
+      <p class="sub" id="subtitle">正在启动待办后台…</p>
+      <div class="spinner" id="spinner"></div>
+      <div class="error" id="error"></div>
+      <div class="actions" id="actions">
+        <button class="primary" id="btn-retry">重试</button>
+        <button id="btn-copy">复制错误信息</button>
+      </div>
+    </div>
+  </div>
+  <script>
+  (() => {
+    'use strict';
+    const bridge = window.todoUtools;
+    const frame = document.getElementById('frame');
+    const status = document.getElementById('status');
+    const subtitle = document.getElementById('subtitle');
+    const spinner = document.getElementById('spinner');
+    const errorBox = document.getElementById('error');
+    const actions = document.getElementById('actions');
+    const btnRetry = document.getElementById('btn-retry');
+    const btnCopy = document.getElementById('btn-copy');
+    let loadedUrl = '';
+
+    function showLoading(text) {
+      subtitle.textContent = text || '正在启动待办后台…';
+      spinner.style.display = 'block';
+      errorBox.classList.remove('show');
+      actions.classList.remove('show');
+      status.classList.remove('hidden');
+    }
+    function showError(message) {
+      subtitle.textContent = 'TodoSuper 后台没有运行起来';
+      spinner.style.display = 'none';
+      errorBox.textContent = message || '未知错误';
+      errorBox.classList.add('show');
+      actions.classList.add('show');
+      status.classList.remove('hidden');
+    }
+    function showFrame(url) {
+      if (!url) return;
+      if (loadedUrl !== url) { loadedUrl = url; frame.src = url; }
+      frame.classList.add('ready');
+      status.classList.add('hidden');
+    }
+    function handle(snapshot) {
+      if (!snapshot) return;
+      if (snapshot.ok && snapshot.url) { showFrame(snapshot.url); return; }
+      if (snapshot.error) { showError(snapshot.error); return; }
+      // Backend went away without an error (e.g. it is being restarted): show the loading state again.
+      frame.classList.remove('ready');
+      showLoading('后台正在重启…');
+    }
+
+    if (!bridge) {
+      showError('uTools 桥接未加载：请确认插件完整解压，且 preload.js 与 lib/ 目录在一起。');
+      return;
+    }
+    bridge.onStateChange(handle);
+    const initial = bridge.getState();
+    if (initial && !initial.ok && !initial.error) {
+      showLoading();
+      bridge.ensureStarted();
+    }
+    btnRetry.onclick = () => { btnRetry.disabled = true; showLoading('正在重新启动待办后台…'); Promise.resolve(bridge.ensureStarted()).finally(() => { btnRetry.disabled = false; }); };
+    btnCopy.onclick = () => { try { navigator.clipboard.writeText(errorBox.textContent); subtitle.textContent = '错误信息已复制'; } catch (_) {} };
+    window.addEventListener('message', (e) => {
+      const d = e.data || {};
+      if (d.type === 'ts-toggle-sticky') { Promise.resolve(bridge.toggleSticky()).catch(() => {}); }
+    });
+  })();
+  </script>
+</body>
+</html>

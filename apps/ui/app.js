@@ -58,6 +58,8 @@
   const params = new URLSearchParams(location.search);
   const API_BASE = (params.get('api') || '').replace(/\/$/, '');
   const API_TOKEN = params.get('token') || '';
+  // uTools plugin embeds this page in an iframe; sticky/host chrome lives in the plugin shell.
+  const EMBED = params.get('embed') === 'utools';
   // v2: 「全部」成为默认视图；旧版保存的 ts.view（可能是 today）不再沿用。
   const VIEW_KEY = 'ts.view.v2';
 
@@ -1078,13 +1080,14 @@
     }
     if (e.target.id === 'btn-refresh') { refresh(); return; }
     if (e.target.id === 'btn-sticky') {
+      if (EMBED) { try { window.parent.postMessage({ type: 'ts-toggle-sticky' }, '*'); } catch {} return; }
       if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(JSON.stringify({ type: 'toggle-sticky' }));
       return;
     }
   });
 
-  // Desktop shell bridge (tao + wry). All guarded so the uTools build stays untouched.
-    if (window.__DESKTOP__) {
+  // Desktop shell bridge (tao + wry) and uTools embed bridge. All guarded so the plain web build stays untouched.
+  if (window.__DESKTOP__ || EMBED) {
     const stickyBtn = $('#btn-sticky');
     if (stickyBtn) stickyBtn.hidden = false;
     window.addEventListener('ts:quick-add', () => {
@@ -1106,6 +1109,14 @@
     // Desktop pushes ts:refresh when a reminder fires; never re-render underneath
     // the field the user is currently typing in.
     window.addEventListener('ts:refresh', () => { if (!isEditingField()) reloadTasksOnly().catch(() => {}); });
+    if (EMBED) {
+      // Messages from the uTools plugin shell (index.html) arrive as postMessage.
+      window.addEventListener('message', (e) => {
+        const d = e.data || {};
+        if (d.type === 'ts-host-event') window.dispatchEvent(new CustomEvent(d.name, { detail: d.detail }));
+        if (d.type === 'ts-host-refresh') refresh();
+      });
+    }
   }
 
   let searchTimer = null;

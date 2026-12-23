@@ -1,0 +1,45 @@
+# Build and package the desktop app and the uTools plugin backend.
+#
+# Usage:
+#   powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Cargo C:\path\to\cargo.exe
+param(
+  [string]$Cargo = "cargo",
+  [string]$OutputDir = ""
+)
+
+$ErrorActionPreference = "Stop"
+$root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+if (-not $OutputDir) { $OutputDir = Join-Path $root "dist" }
+elseif (-not [IO.Path]::IsPathRooted($OutputDir)) { $OutputDir = Join-Path (Get-Location).Path $OutputDir }
+
+Push-Location $root
+try {
+  foreach ($pkg in @("todo-super", "todosuper-server")) {
+    Write-Host "[build] cargo build --release -p $pkg"
+    & $Cargo build --release -p $pkg --quiet
+    if ($LASTEXITCODE -ne 0) { throw "cargo build failed for $pkg (exit code $LASTEXITCODE)" }
+  }
+
+  $desktopToml = Get-Content -Raw -Encoding UTF8 (Join-Path $root "apps\desktop\Cargo.toml")
+  $m = [regex]::Match($desktopToml, '(?m)^version\s*=\s*"([^"]+)"')
+  $version = if ($m.Success) { $m.Groups[1].Value } else { "0.1.0" }
+  $name = "TodoSuper-$version-win-x64"
+  if (-not (Test-Path $OutputDir)) { New-Item -ItemType Directory -Force $OutputDir | Out-Null }
+  $desktopDir = Join-Path $OutputDir $name
+  if (Test-Path $desktopDir) { Remove-Item -Recurse -Force $desktopDir }
+  New-Item -ItemType Directory -Force $desktopDir | Out-Null
+
+  Copy-Item -Force (Join-Path $root "target\release\todo-super.exe") $desktopDir
+  Copy-Item -Force (Join-Path $root "target\release\WebView2Loader.dll") $desktopDir
+  Copy-Item -Force (Join-Path $root "packaging\desktop-readme.txt") (Join-Path $desktopDir "README.txt")
+
+  $zip = Join-Path $OutputDir "$name.zip"
+  if (Test-Path $zip) { Remove-Item -Force $zip }
+  Compress-Archive -Path $desktopDir -DestinationPath $zip -Force
+  Write-Host "Desktop package: $zip"
+
+  & (Join-Path $PSScriptRoot "build-utools-plugin.ps1") -OutputDir $OutputDir
+} finally {
+  Pop-Location
+}

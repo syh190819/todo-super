@@ -3,6 +3,9 @@
 /dist
 *.pdb
 
+# uTools plugin: the headless server is copied here by scripts/build-utools-plugin.ps1
+/apps/utools-plugin/bin/
+
 # local runtime data / test data
 .smoke-data/
 .tmp/
