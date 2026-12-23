@@ -16,6 +16,7 @@ pub mod nl;
 pub mod paths;
 pub mod recur;
 pub mod store;
+pub mod update;
 
 pub use model::*;
 pub use store::Store;

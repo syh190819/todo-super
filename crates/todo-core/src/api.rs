@@ -60,6 +60,8 @@ impl Api {
             ("GET", "/api/meta") => return self.get_meta(&q),
             ("POST", "/api/meta") => return self.set_meta(body),
             ("GET", "/api/mcp/info") => return self.mcp_info(),
+            ("GET", "/api/update/check") => return self.update_check(),
+            ("POST", "/api/update/apply") => return self.update_apply(),
             ("POST", "/api/import") => return self.import(body),
             _ => {}
         }
@@ -364,6 +366,22 @@ impl Api {
             "executable": expected.map(|p| p.to_string_lossy().to_string()),
             "hint": if available { "在同目录启动 todosuper-mcp 即可作为 MCP 客户端子进程，默认共享桌面版数据库" } else { "当前运行目录旁未找到 todosuper-mcp 可执行文件；请使用发布包，或把 todosuper-mcp 放到桌面程序同目录" },
         });
+        (200, JSON, body.to_string())
+    }
+
+    fn update_check(&self) -> (u16, &'static str, String) {
+        let body = match crate::update::check_for_update() {
+            Ok(v) => v,
+            Err(e) => json!({ "ok": false, "error": e }),
+        };
+        (200, JSON, body.to_string())
+    }
+
+    fn update_apply(&self) -> (u16, &'static str, String) {
+        let body = match crate::update::start_update() {
+            Ok(v) => v,
+            Err(e) => json!({ "ok": false, "started": false, "error": e }),
+        };
         (200, JSON, body.to_string())
     }
 

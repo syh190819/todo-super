@@ -1,86 +1,78 @@
 # TodoSuper 开发进度 / 交接记录
 
-更新时间：2026-12-23（北京时间）
+更新时间：2026-12-23 18:50（北京时间）。本文件以当前代码、构建产物与测试结果为准，替代此前过时的控制台草稿。
 
-## 一句话状态
+## 结论先行
 
-- **独立 Rust 桌面版**：已可用。核心库、桌面壳、共享 UI、主题、托盘、全局热键、提醒、悬浮便签、番茄钟、导入导出均已实现；同日重新构建并打包通过（最新 UI 修复已进包，但该修复后未再单独手测桌面窗口）。
-- **uTools 8 插件工程**：工程与自动化测试完成，并在官方 uTools 8.0.2 真机以开发模式验收了主窗口、自然语言新增、主题切换、设置弹窗、置顶便签创建/新增/勾选完成、提醒轮询调用 `utools.showNotification` 并 ACK，以及 **11/11 个 AI/MCP 工具在真实宿主 MCP Server 中注册并被成功调用**。**尚未生成官方 `.upxs` 离线安装包，也未上架插件市场；本地可通过官方开发者工具导入源码并安装（开发模式）。**
-- 最新验证：`cargo test --workspace` 9 项通过；`node --test apps/utools-plugin/tests/plugin.test.js` 16/16 通过；`cargo build --release -p todo-super -p todosuper-server` 成功；免安装包与插件源码包已重建。
+TodoSuper 的四个阶段目标（uTools 离线包、独立桌面 MCP+Skill、安装/更新/自启、重要×紧急双轴）已经实现并做了自动化/隔离验证。**uTools 官方 `.upxs` 已在本机官方开发者工具生成并安装成功；未提交上架。** 真实 GitHub Release 尚不存在，所以「发现新版本 → 实际网络下载 → 自动退出替换重启」的线上整链路还没发生；更新器的校验、替换、拒绝与回滚已用真实打包文件构造的 9.9.9 测试版本完成隔离端到端验证。按用户要求，Windows 通知气泡目视、桌面窗口逐项手测、uTools 内置 AI 自然语言选工具均不做。
 
-## 已完成
+## 交付物（dist/ 不入 git，可重建）
 
-### 桌面版（Phase 1–3）
+- `dist/TodoSuper-0.1.0.upxs`：官方 uTools 8.0.2 开发者工具构建的离线包（2,397,324 bytes，SHA-256 `efc1399987c2e2d5b212c4f95b1166e1e94c0409a2fb0a64604cf3aef6cee0ff`），已在真机「安装」并确认新的 `plugins/unsafe-6ebfd44c86a632de00f04ce2717ac190.asar` 包含 todo-super 插件。证据 `docs/utools-upxs-installed.png`，步骤与上架输入见 `docs/utools-offline-upxs.md`、`docs/utools-upxs-plugin-manifest.json`。
+- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、docs/MCP.md、skills/todosuper/SKILL.md 等）。
+- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
+- `dist/TodoSuper-utools-plugin-0.1.0.zip`：uTools 源码包（导入开发者工具用，不是 `.upxs`）。
+- 实际数值/哈希以当前 `dist/` 文件为准；重建会改变 zip 哈希，官方 `.upxs` 不是 `package.ps1` 重新生成的。
 
-- `crates/todo-core`：SQLite 任务/清单/标签/提醒/重复规则/番茄钟统计、自然语言解析、JSON/Markdown/CSV/ICS 导入导出、HTTP API（token 鉴权、CORS）；含 `/api/reminders/due` 与 `POST /api/tasks/{id}/reminder/ack`。
-- `apps/desktop`：tao + wry / WebView2 桌面壳，主窗口、透明置顶便签、托盘、全局快捷键 `Ctrl+Alt+S`、提醒、原生标题栏主题适配、关闭到托盘。
-- `apps/ui`：纯原生前端、内联 SVG 图标；搜索清空、视图切换重置搜索、重要程度内联下拉、30 秒自动刷新保留草稿；看板/四象限/日历/番茄钟/统计等视图；主题切换与原生标题栏/窗口边框主题适配。
-- `apps/headless`：`todosuper-server.exe`，共享 UI + API，随机 `127.0.0.1` 端口，stdout 第一行打印 `{port,token,api,url,pid,data_dir}`，stdin 关闭即退出。
+## 功能与实现位置
 
-### uTools 插件（Phase 4 工程部分）
+### 核心与桌面
 
-目录 `apps/utools-plugin/`：
+- `crates/todo-core`：SQLite、自然语言解析、重复/提醒、四象限、番茄钟、统计、备份、导入导出、本机鉴权 HTTP API。`importance` / `urgency` 为独立的 0–4 字段，旧的 `priority` 仍兼容并迁移；四象限按双轴，自然语言 `?重要`/`!紧急`。
+- `apps/desktop`：Rust tao + wry / WebView2。主窗、置顶透明便签、托盘、Ctrl+Alt+S、提醒、主题及原生标题栏适配、关闭到托盘、托盘开机自启开关（读写 HKCU Run，命令带 `--hidden` 并写入当前 exe 路径）。
+- `apps/ui`：纯原生 HTML/CSS/JS；设置页在桌面模式显示「内置 MCP Server」和「自动更新」卡片。更新卡片仅在点击安装后启动更新器。
+- `apps/headless`：无窗口后端 `todosuper-server.exe` 供 uTools 插件和测试使用，与桌面版共享数据目录/数据库。
 
-- `plugin.json`：入口 `TodoSuper`/`TodoSuper待办`/`待办清单`/`待办`/`todos`；声明 11 个 AI 工具及 JSON Schema。
-- `preload.js`：启动随包分发的无窗口后端、把主 iframe URL 标记 `embed=utools`、`registerTool` 注册工具、`utools.createBrowserWindow` 创建置顶便签（兼容 uTools 把 Event 传给回调而其返回值为窗口对象的行为）、`utools.showNotification` 提醒；隐藏插件时保活，kill 时停止后端。
-- `lib/runtime.js`：纯 Node 子进程管理（stdout ready 解析、超时、最多 5 次自动重启）、HTTP 客户端、30 秒提醒轮询 + ACK 失败重试。
-- `lib/tools.js`：`todo_list/search/get/create/add/update/complete/reopen/delete/stats/projects` 11 个 handler，全部走本地 HTTP。
-- `index.html`：启动/加载/错误重试界面，iframe 承载共享 UI。
-- `sticky-win.html` + `sticky-preload.js` + `lib/sticky.js`：透明置顶无边框便签窗口外壳，内嵌共享 `sticky.html`。
-- `tests/plugin.test.js`：真实无窗口后端集成测试 + 清单/静态回归，共 16 项。
-- 文档：`apps/utools-plugin/README.md`（功能、目录、构建、导入步骤、已验证/待验证声明）。
-- 打包：`scripts/build-utools-plugin.ps1` 生成 `dist/TodoSuper-utools-plugin-0.1.0.zip`（**源码包，供开发者工具导入；不是 `.upxs`**）；`scripts/package.ps1` 一键重建桌面 zip + 插件源码包并复制最新后端到插件 `bin/`。
-- `.gitignore` 忽略 `/apps/utools-plugin/bin/`、`.tmp/`、`target/`、`dist/` 等构建/测试产物。
+### uTools 插件（Phase 4）
 
-### 本轮修复（真机发现）
+- `apps/utools-plugin`：入口/别名、11 个 `todo_*` AI 工具（Schema 与 preload 桥）、内嵌主 UI、置顶便签窗口、通知轮询 + ACK、隐藏保活/退出清理。uTools 8.0.2 真机逐个 MCP `tools/call` 通过并清理测试数据，记录在 `docs/utools-mcp-verification.md`、`docs/utools-mcp-tools-list.json`。
+- 真实宿主过程中修复了图标按钮命中、窄高度布局、置顶便签按钮、主题同步、生产 plugin.json 的 `preload` 路径等；UI 重新构建后经真机验证并生成上面 `.upxs`。截图为 `docs/utools-plugin-*.png`。
 
-- **图标按钮点不动**：SVG 图标重做后，点击事件目标是 `<svg>`/`<path>` 而非按钮本身；`apps/ui/app.js` 中 `btn-new-project`、`btn-settings`、`btn-theme`、`btn-refresh`、`btn-sticky` 全部改为 `e.target.closest('#...')`。
-- **uTools 802×818 窗口里侧栏底部按钮被挤出可视区**：`apps/ui/style.css` 改为 `.sidebar { overflow: hidden }`、`#nav { flex:1 1 auto; min-height:0; overflow-y:auto }`、`.side-foot { flex:none }`，仅导航区滚动，便签/主题/设置按钮固定在底部。回归测试已补。
-- **主页面未带 `embed=utools`，便签按钮直接发出无宿主接收的 IPC**：`preload.js` 新增 `mainFrameUrl(info)`，`getState()` 返回带 `embed=utools` 的 URL；补对应单测。
-- **便签窗口回调拿不到期望对象**：`ensureSticky` 兼容 `utools.createBrowserWindow` 返回窗口对象但回调首参为 Event 的情况，保留宿主返回窗口引用并发送 `init`。真机创建、置顶、透明、输入、勾选已验证。
+### 独立 MCP + Skill（Phase 6）
 
-## 验证记录（2026-12-23）
+- `apps/mcp`：`todosuper-mcp.exe`，支持 stdio 与仅回环 + token 鉴权的 HTTP；11 个工具，直接复用桌面/核心数据。文档 `docs/MCP.md`；技能 `skills/todosuper/SKILL.md`。
+- 桌面设置页可以查看状态/复制客户端配置；桌面/安装包包含 sidecar 与 Skill。没有在用户真实 AI 客户端做体验验收，测试以真实 MCP 协议调用覆盖。
 
-### 自动化
+### 安装器、自动更新、开机自启（Phase 5）
 
-- `node --test apps/utools-plugin/tests/plugin.test.js`：**16 pass / 0 fail**（真实启动 `todosuper-server.exe`、隔离数据目录、注册工具、11 工具全链路、重复任务、提醒失败重试、停止；以及 `embed=utools` URL 与图标按钮/侧栏布局静态回归）。
-- `cargo test --workspace`：**9 pass / 0 fail**。
-- `cargo build --release --offline -p todo-super -p todosuper-server`：成功（仅 dead_code/unused 警告）。最新 `target/release/todo-super.exe` 约 8.5 MB，`todosuper-server.exe` 约 5.5 MB。
-- `scripts/package.ps1`（使用仓库根 `.tools` 工具链、离线）成功生成：
-  - `dist/TodoSuper-0.1.0-win-x64.zip` — 3,101,052 bytes，SHA256 `5FEFDAD38E601F6E96AC9FD9EDA98B0A3B88FE5D2D0B080CB1F382A867CA8DED`；解压包含 `todo-super.exe`、`WebView2Loader.dll`、`README.txt`。
-  - `dist/TodoSuper-utools-plugin-0.1.0.zip` — 2,262,462 bytes，SHA256 `8FB07A0DF3E071B1EDB4F0399E7572EC95AFC50CFB7452693513525245B125F0`；解压包含插件源码与 `bin/todosuper-server.exe`，不含测试数据/调试日志。
-  - `dist/` 在 `.gitignore` 中，不从 Git 拉取；每次 `scripts/package.ps1` 可重建（哈希会随构建时间变化）。
+- `packaging/install.ps1`：复制 payload 到 `%LOCALAPPDATA%\Programs\TodoSuper`（或 `-InstallDir`），创建桌面/开始菜单 `.lnk`、HKCU `Uninstall\TodoSuper`、可选 HKCU Run `--hidden`，可选启动。所有脚本为 ASCII，兼容无 BOM 的 Windows PowerShell 5.1。
+- `packaging/uninstall.ps1`：只结束安装目录内进程，清理快捷方式、Run、卸载项、安装目录；仅 `-PurgeData` 删除 `%APPDATA%\TodoSuper`，默认保留待办。
+- `packaging/update.ps1`：`-Mode check` 比较 GitHub latest tag 与安装目录 `version.txt`；要求新版本同时有 `TodoSuper-*-win-x64.zip` 和校验资产才 `can_apply`。`-Mode apply` 必须先取得匹配的 SHA-256，拒绝越界 zip 条目，校验包内容，等待/结束 WaitPid，备份后逐文件覆盖；失败只回滚本次触碰的文件并删除新增文件。输出单行 JSON 给桌面 API。
+- `crates/todo-core/src/update.rs`、`api.rs`、`apps/ui/app.js`：`GET /api/update/check`、`POST /api/update/apply` 与设置页卡片。应用拿到 `{ok:true, started:true}` 只表示更新器进程已启动；界面不实时展示下载/替换进度，真正的升级结果由脚本退出码与 stdout JSON 表示，重启后可在设置页重新查看当前版本。当前仓库 GitHub API 返回 404，检查结果为 `{ok:false,error:"No published GitHub Release was found (404)..."}`，界面友好显示，不影响使用。
+- 发布步骤、校验文件生成、回滚/安全边界与限制详见 `docs/INSTALL.md`。尚未给 GitHub Release 上传任何资产。
+- `scripts/package.ps1` 生成绿色包/插件源码包/Setup.zip；`scripts/test-updater.ps1` 是更新器可重复的隔离测试。
 
-### 真实 uTools 宿主验收（uTools 8.0.2，官方 uTools 开发者工具）
+## 验证记录（本轮最终）
 
-- 官方开发者工具从插件市场安装并打开；新建开发项目（名称 `TodoSuper 待办清单`、开发者 `Shiyh`、应用 ID `zg19zfyx`）。导入 `apps/utools-plugin/plugin.json` →「安装（开发模式）」→「打开」。
-- **主界面与新增**：共享 UI 完整渲染；输入 `写周报 明天 !高 #工作 @30m` 回车后新增成功，卡片显示高优先级、明天到期、`#工作`、30 分钟预估。早期截图 `docs/utools-plugin-running.png`。
-- **修复后复测**：在 802×818 的 uTools 插件窗口，底部三个 SVG 按钮完整可见且可点。点击主题按钮成功切到深色并弹 toast；点击设置打开模态；再点便签成功创建独立窗口。截图：`docs/utools-plugin-main.png`（浅色修复后）、`docs/utools-plugin-dark.png`（深色）、`docs/utools-plugin-sticky.png`（便签）。
-- **便签全链路**：`utools.createBrowserWindow('sticky-win.html', …)` 成功创建 340×430 独立置顶窗，边角透明显示桌面，标题「待办便签」，无任务时显示空态；在便签输入 `uTools便签验收任务 今天 #验收` 回车即出现在便签列表；点击勾选框后从便签消失，API 查到 `status=done`、`completed_at` 与标签已落库。说明 uTools 宿主窗口 → sticky preload → iframe → 共享 UI → Rust 后端真正联通。
-- **提醒**：创建 3 条当天到期、提前 0 分钟的测试任务，观察后端 `/api/reminders/due?within=0` 被轮询后，插件回调 `utools.showNotification` 完成并 ACK 成功，最终 3 条均 `reminded=true`（失败重试后全部 ACK，无重复提醒），随后清理测试任务。**未目视确认 Windows 通知气泡最终展示**（本机通知设置可能隐藏）；可确认的是真实宿主进程中调用与 ACK 链路已执行。`showNotification(body, clickFeatureCode)` 参数与官方文档一致，`clickFeatureCode='todo'` 对应 `plugin.json.feature.code`。
-- **真实宿主 MCP 验收（2026-12-23 13:30–13:36）**：重新在开发者工具点「安装（开发模式）」后，uTools 内置 MCP Server（`http://127.0.0.1:3501/mcp`）的 `tools/list` 返回全部 11 个 `utools_plugin_dev_z6192fyx_todo_*` 工具。随后通过真实 MCP `tools/call` 逐个调用：`todo_add` 自然语言新增、`todo_list`（含 tag/due_on 过滤）、`todo_search`、`todo_update`、`todo_get`、`todo_complete`、`todo_reopen`、`todo_create`（结构化）、`todo_stats`、`todo_projects`、`todo_delete`；两次新建的验收任务均删除，最终只剩原有「写周报」。完整记录见 `docs/utools-mcp-verification.md`，真实工具声明导出 `docs/utools-mcp-tools-list.json`，开发者工具「MCP 工具测试」页面截图 `docs/utools-plugin-mcp-tools.png`。uTools 界面中开发者工具该页同样列出全部 11 个工具。
-- **尚未完成**：`.upxs` 离线安装包与商店上架；让 uTools 内置 AI 助手以自然语言自动选择并调用工具（插件侧工具注册与真实 MCP 调用已经验证，AI 的选工具行为属于宿主/模型）；桌面版最新修复后的二次实机交互；正式 Windows 通知气泡目视确认。
+- `cargo test --workspace --offline`：28 passed / 0 failed（core lib 17，两轴 5，MCP transport 2，其余 4；无失败/忽略）。`cargo build --release` 打包成功。
+- `node --check apps/ui/app.js`：通过。
+- `node --test apps/utools-plugin/tests/plugin.test.js`：17 pass / 0 fail。
+- `powershell.exe ... scripts/test-updater.ps1`：**26 条断言全过**：同版本不更新；新版可更新；缺校验资产不提供安装；缺校验拒绝；篡改哈希拒绝；校验通过安装并保留 MCP/无关文件；复制中途目录冲突失败后恢复旧 version/README、移除本次新增文件、保留冲突旧文件；zip 路径穿越拒绝；各拒绝均不改当前版本。最后以退出码 0 收尾。
+- 安装器隔离冒烟（`.tmp/installer-smoke`，现已清理）：安装 exit 0，payload 和 sidecar/Skill/update/uninstall/version.txt 齐全，注册项 0.1.0，Run 自启字符串正确；卸载 exit 0，目录、注册表与 Run 项均清除。
+- 实时 GitHub check：仓库当前无 Release，返回友好 404 JSON，exit 1 属预期失败路径，没有更改安装。
+- 官方 uTools `.upxs` 真机安装：通过官方开发者工具离线包预览安装并出现插件新 asar；未上架。
 
-## 本机环境与操作备忘（仅这台机器）
+## 已知边界 / 不做项
 
-- 工作目录 `D:\Documents\deepseek-harness\default-workspace\todo-super`；远端 `https://github.com/syh190819/todo-super.git`。
-- 工具链在 `D:\Documents\deepseek-harness\default-workspace\.tools`：`RUSTUP_HOME=.tools\rustup`、`CARGO_HOME=.tools\cargo`、PATH 前置 `.tools\cargo\bin` 与 `.tools\mingw\mingw64\bin`；使用 `x86_64-pc-windows-gnu`。系统默认 `cargo` 可能指向缺少 link.exe 的 MSVC。
-- Cargo 依赖经 `.cargo/config.toml` 指向本机镜像 `http://127.0.0.1:18443/index/`；构建前启动 `scripts/serve_mirror.py 18443` 或使用 `CARGO_NET_OFFLINE=true`。`TEMP/TMP/TMPDIR` 指向可写的 `.tmp\cargo-tmp`，避免 `%TEMP%` 权限问题。
-- `.tmp/`、`target/`、`dist/`、`.cargo/`、`scripts/env.sh`、`scripts/serve_mirror.py`、`scripts/fetch_crates.py` 都被忽略，不提交。
-- 桌面数据默认 `%APPDATA%\TodoSuper`（`todos.db`、`backups/`、`ui/`），环境变量 `TODO_SUPER_DATA_DIR` 覆盖。uTools 开发模式插件默认把数据放在 `apps/utools-plugin/bin/TodoSuperData`；如需与桌面共享，注意设置 `TODO_SUPER_DATA_DIR` 或统一数据目录。测试用 `.tmp/utools-test-*`。
-- 本机 uTools 8.0.2 路径 `%LOCALAPPDATA%\Programs\utools\uTools.exe`。重启后开发模式安装可能消失，需在开发者工具里重新安装（开发模式）再打开。替换 `bin/todosuper-server.exe` 前必须结束所有 uTools 与 `todosuper-server` 进程，否则文件被占用；`package.ps1` 会自动处理。
-- uTools 窗口隐藏可用 Alt+Space 切换；Alt+Space 是系统全局热键，可让它在鼠标所在屏出现。坐标点击用物理坐标（GetWindowRect，DPI-aware）；中文输入用 unicode `SendInput`，不要用 mcp Type 输中文。纯截图/取色用 PIL `ImageGrab.grab(all_screens=True)` 再按窗口 rect 裁剪，比 PrintWindow 更真实。辅助脚本在 `.tmp/`（不提交）。Done。
+- 不做（用户明确排除）：Windows 原生通知气泡目视；桌面窗口逐项手工测试（用户自行做）；uTools 内置 AI 助手的自然语言选工具。
+- 不代替用户上架插件市场；不代替用户登录发布 GitHub Release。没有代码签名证书；更新器的 SHA-256 与资产同来源，只能验证传输/误传，不能防御 GitHub 账号被攻破。
+- 真实 GitHub Release 下载替换重启未验；自动更新的回滚边界是复制阶段异常（测试已验证）；若重启后的新 exe 本身崩溃，脚本没有健康检查/自动降级。
+- 免安装绿色包和 uTools 插件不自动更新；uTools 升级走官方 `.upxs`/市场。安装默认不自启，需 `-StartWithWindows` 或在托盘菜单勾选。
+- 交接时仍有一个较早构建的桌面进程（PID 11972，从 `%LOCALAPPDATA%\Programs\TodoSuper\todo-super.exe` 启动）在运行；它不包含本轮更新/设置改动。没有杀它、没有覆盖默认安装目录，避免干扰用户。要体验最新构建请解压当前 `dist\` 或使用 Setup.zip。旧进程状态可能随用户操作变化。
 
-## 下一步（按优先级）
+## 复现/重建
 
-1. 在 uTools 开发者工具里「构建离线安装包」生成 `.upxs`，放入 `dist/` 并在本机安装验证；之后才谈上架插件市场（需要官方工具/账号，当前未完成）。
-2. 独立桌面端内置 MCP Server（stdio/HTTP）+ Skill（Phase 6）；安装器/自动更新/开机自启；重要程度 `?` 与紧急程度 `!` 双轴模型（用户已确认方向，尚未实现）。
-3. 可选：正式 Windows 通知气泡目视确认；uTools 内置 AI 助手自然语言选工具的体验验收；产品化文档/竞品对比。
+```powershell
+cargo test --workspace --offline
+node --check apps\ui\app.js
+node --test apps\utools-plugin\tests\plugin.test.js
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
+```
 
-## 已知限制 / 待确认
+环境注意：本机 cargo/rustup 在 `..\.tools\cargo`、`..\.tools\rustup`，MinGW `..\.tools\mingw\mingw64\bin`；离线构建用 `CARGO_NET_OFFLINE=true` 与 `--offline`。Node 不在系统 PATH，可用 DSH 附带路径 `C:\Users\admin\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe`。GUI 约束：优先接口/文件和 cua-driver 后台输入；前台 GUI 需说明，禁止直接用 windows-mcp 前台点击/输入。本轮自动安装/更新验证全部用文件和子进程，不依赖 GUI 输入。
 
-- 插件内后端路径为 `bin/todosuper-server.exe`（Windows x64）；macOS/Linux 需按平台编译/重命名后端。
-- uTools 隐藏后约 3 分钟插件进程可能被回收；当前在 `onPluginOut(isKill)` 停止后端，且后端实现 stdin 关闭自动退出作为兜底。
-- 原生通知是否显示受 Windows 通知设置影响；代码只保证 `showNotification` 被调用后 ACK，避免重复提醒。若系统不显示气泡，应用内到点标记与便签仍可用。
-- 免安装 zip 未做代码签名；Windows SmartScreen 可能提示未知发布者。需要用户点击「更多信息 → 仍要运行」。
-- README/插件 README 中关于“已验证”的范围以本文件为准：真实宿主已验证主流程、便签、主题/设置按钮、提醒 ACK，以及 11/11 个 MCP 工具被真实 MCP Server 列出并调用成功；不包含 `.upxs`、商店上架，也不等同于验证了 uTools 内置 AI 助手自动选择工具的体验。
+## Git 基线
+
+- `b16327a` feat: ship local MCP + Skill and independent importance/urgency axes —— Phase 6 + 双轴已推送到 origin/main。
+- 安装器/自动更新/自启、文档和进度更新为本轮后续提交；最终提交号见 `git log --oneline -3`。远端 https://github.com/syh190819/todo-super 。`dist/` 与 `.tmp/` 被忽略，不推送安装包到 git。

@@ -33,6 +33,8 @@ try {
   Copy-Item -Force (Join-Path $root "target\release\todo-super.exe") $desktopDir
   Copy-Item -Force (Join-Path $root "target\release\WebView2Loader.dll") $desktopDir
   Copy-Item -Force (Join-Path $root "target\release\todosuper-mcp.exe") $desktopDir
+  Copy-Item -Force (Join-Path $root "packaging\update.ps1") (Join-Path $desktopDir "update.ps1")
+  Set-Content -Path (Join-Path $desktopDir "version.txt") -Value $version -Encoding ASCII
   New-Item -ItemType Directory -Force (Join-Path $desktopDir "skills\todosuper"), (Join-Path $desktopDir "docs") | Out-Null
   Copy-Item -Force (Join-Path $root "skills\todosuper\SKILL.md") (Join-Path $desktopDir "skills\todosuper\SKILL.md")
   Copy-Item -Force (Join-Path $root "docs\MCP.md") (Join-Path $desktopDir "docs\MCP.md")
@@ -44,6 +46,7 @@ try {
   Write-Host "Desktop package: $zip"
 
   & (Join-Path $PSScriptRoot "build-utools-plugin.ps1") -OutputDir $OutputDir
+  & (Join-Path $PSScriptRoot "build-installer.ps1") -OutputDir $OutputDir
 } finally {
   Pop-Location
 }

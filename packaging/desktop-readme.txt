@@ -28,4 +28,13 @@ TodoSuper 0.1.0 免安装版（Windows x64）
 - 如果资源管理器(taskmgr)重启，程序会自动重新注册托盘图标
 - 受限启动环境（低完整性/沙盒启动器）里系统可能拒绝注册托盘图标：程序会自动改为普通窗口模式，点 X 直接退出，到期提醒会直接弹出主窗口；数据目录也会自动回退到本文件夹下的 TodoSuperData\。要获得完整托盘/开机自启体验，请在资源管理器中直接双击 todo-super.exe。
 
+安装、卸载、开机自启与自动更新
+- 安装版：解压 TodoSuper-0.1.0-Setup.zip，双击 Install.cmd。无需管理员权限，默认装到 %LOCALAPPDATA%\Programs\TodoSuper；加 -StartWithWindows 可在登录后自启为托盘。卸载从 Windows 设置进入，不会删待办数据。
+- 绿色版不会自动更新。安装版请在应用左下角「设置 → 自动更新」检查 GitHub 稳定发布；下载、SHA-256 校验、备份、替换与失败回滚由同目录 update.ps1 完成。当前若仓库尚无 Release 会显示友好提示，不影响使用。
+- 详细参数、发布更新资产（win-x64.zip + SHA256SUMS.txt）、回滚边界见仓库 docs/INSTALL.md。自动更新不替代 uTools 插件升级，也不代替数据备份。
+
+AI 助手接入（内置 MCP，仅安装版/发布包）
+- 同目录 todosuper-mcp.exe 是本地 MCP Server，支持 stdio 与仅回环 token 鉴权的 HTTP；技能说明在 skills\todosuper\SKILL.md，工具参数见 docs\MCP.md。
+- 在 TodoSuper「设置 → 内置 MCP Server」可复制客户端配置；连接后 AI 可以查询、搜索、新增、修改、完成、重开、删除待办、看统计与清单。工具调用的确认、授权范围由你的 MCP 客户端决定。
+
 版本：0.1.0

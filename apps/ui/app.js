@@ -1023,6 +1023,7 @@
         数据完全保存在本机。uTools 插件端支持同一 JSON 格式导入/导出，可在电脑间手动迁移。
       </div>
       ${window.__DESKTOP__ ? `<div class="field"><label>内置 MCP Server（AI 助手接入）</label><div id="s-mcp-body" class="mcp-card">正在检查 todosuper-mcp…</div></div>` : ''}
+      ${window.__DESKTOP__ ? `<div class="field"><label>自动更新</label><div id="s-update-body" class="mcp-card">正在检查新版本…</div></div>` : ''}
       <div class="foot"><span class="sp"></span><button class="btn" id="m-close">关闭</button></div>
     </div></div>`;
     $('#modal-x').onclick = $('#m-close').onclick = () => { root.innerHTML = ''; };
@@ -1093,6 +1094,36 @@
           $('#s-mcp-http').onclick = () => copyText(`${info.http?.default_url || 'http://127.0.0.1:37337/mcp'}\n${info.http?.auth || 'Authorization: Bearer <token>'}`, '已复制 HTTP 地址（token 在启动终端中）');
         } catch (e) {
           if ($('#s-mcp-body')) box.innerHTML = `<div class="mcp-note" style="color:var(--danger)">读取 MCP 信息失败：${esc(e.message)}</div>`;
+        }
+      })();
+      const ubox = $('#s-update-body');
+      (async () => {
+        try {
+          const info = await api('GET', '/api/update/check');
+          if (!$('#s-update-body')) return;
+          if (info.ok === false) throw new Error(info.error || '检查失败');
+          if (info.available && info.can_apply) {
+            ubox.innerHTML = `<div class="mcp-status ok">发现新版本 v${esc(info.latest)}（当前 v${esc(info.current)}）</div>
+              <div class="mcp-note">${esc(String(info.notes || '').slice(0, 280))}<br>从 GitHub Releases 下载，强制校验 SHA-256 后替换并重启；待办数据不会改动。</div>
+              <div class="prio-row"><button class="btn" id="s-update-apply">下载并安装更新</button></div>`;
+            $('#s-update-apply').onclick = async () => {
+              if (!confirm(`确认从 v${info.current} 更新到 v${info.latest}？应用会在安装阶段自动退出并重启。`)) return;
+              const btn = $('#s-update-apply'); if (btn) { btn.disabled = true; btn.textContent = '正在启动更新程序…'; }
+              try {
+                const r = await api('POST', '/api/update/apply', {});
+                if (!r.ok) throw new Error(r.error || '启动失败');
+                if ($('#s-update-body')) ubox.innerHTML = `<div class="mcp-status ok">更新程序已启动</div><div class="mcp-note">${esc(r.message)}</div>`;
+              } catch (err) {
+                if ($('#s-update-body')) ubox.innerHTML = `<div class="mcp-note" style="color:var(--danger)">更新未启动：${esc(err.message)}</div>`;
+              }
+            };
+          } else if (info.available) {
+            ubox.innerHTML = `<div class="mcp-status warn">发现 v${esc(info.latest)}，但 GitHub 发布尚未上传完整安装包</div><div class="mcp-note">当前 v${esc(info.current)}。可稍后重试；已安装版本不受影响。</div>`;
+          } else {
+            ubox.innerHTML = `<div class="mcp-status ok">已是最新稳定版 v${esc(info.current)}</div><div class="mcp-note">检查来源：GitHub Releases（syh190819/todo-super）。仅在点击安装后下载，并强制校验 SHA-256。</div>`;
+          }
+        } catch (e) {
+          if ($('#s-update-body')) ubox.innerHTML = `<div class="mcp-note" style="color:var(--danger)">更新检查失败：${esc(e.message)}<br>可手动前往 https://github.com/syh190819/todo-super/releases/latest</div>`;
         }
       })();
     }
