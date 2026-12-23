@@ -46,8 +46,9 @@ cargo build --release -p todo-super
 - 插件内置无窗口后端 `todosuper-server.exe`，默认与桌面版共享 `%APPDATA%\TodoSuper\todos.db`，两端数据互通。
 - 支持 uTools 入口指令（`TodoSuper`、`待办`、`待办清单`、`todos` 等）、悬浮便签自定义窗口、uTools 通知提醒与 11 个 AI Agent 工具。
 - 打包：`powershell -ExecutionPolicy Bypass -File scripts\build-utools-plugin.ps1`，产物为 `dist\TodoSuper-utools-plugin-0.1.0.zip`（**供官方 uTools 开发者工具导入的源码包**，不是 `.upxs` 离线安装包）。
-- 本地加载：安装官方「uTools 开发者工具」后导入 `apps/utools-plugin`（或解压后的源码包），在开发者工具里运行；正式分发需用开发者工具构建 `.upxs`。
-- 当前验证：插件集成测试 14 项通过，工作区 Rust 测试通过；**由于本机尚未安装 uTools 开发者工具，真实宿主窗口内的导入、便签窗口与通知仍未做实机点击验收**，不能视为已经在 uTools 里上线可用。
+- 本地加载：安装官方「uTools 开发者工具」后导入 `apps/utools-plugin/plugin.json`，点击「安装（开发模式）」再点「打开」；正式分发需用开发者工具构建 `.upxs` 并发布到插件市场。
+- 当前验证（2026-12-23，uTools 8.0.2 真机）：已在官方开发者工具里创建开发项目（应用 ID `zg19zfyx`）、导入 `apps/utools-plugin/plugin.json` 并开发模式安装；插件主窗口正常打开，输入 `写周报 明天 !高 #工作 @30m` 后正确解析并新增为「高」优先级、明天到期、`#工作` 标签、30 分钟预估的任务。截图见 [`docs/utools-plugin-running.png`](docs/utools-plugin-running.png)。
+- 已通过自动化测试（14 项）但**尚未在真实 uTools 宿主里逐项手测**：悬浮便签窗口 `utools.createBrowserWindow`、uTools 原生通知，以及 11 个 `todo_*` 工具在宿主内的注册/调用。另外尚未构建 `.upxs` 离线包或提交插件市场审核；目前是本机可用的开发模式安装。
 
 ## 仓库结构
 
@@ -68,7 +69,7 @@ scripts/          构建/打包（package.ps1、build-utools-plugin.ps1）/图�
 
 - [x] Phase 1–2：todo-core 核心库 + HTTP API + 数据持久化/备份
 - [x] Phase 3：Rust 桌面壳（主窗 + 便签 + 托盘 + 全局快捷键 + 主题适配）
-- [ ] Phase 4：uTools 插件版 —— 工程、11 个 AI 工具、提醒、便签窗口与 14 项自动化测试已完成；**待官方开发者工具实机导入验收并构建 `.upxs` 离线包**
+- [ ] Phase 4：uTools 插件版 —— 工程、11 个 AI 工具、提醒、便签窗口与 14 项自动化测试已完成；**已在官方开发者工具实机导入、开发模式安装并验证主窗口新增任务；待真机验收便签/原生通知/MCP 工具调用，并构建 `.upxs` 离线包**
 - [ ] Phase 5：打包与分发（已提供免安装 zip 与一键打包脚本 `scripts/package.ps1`；安装器、自动更新、开机自启设置页待做）
 - [ ] **Phase 6：桌面端内置 MCP Server（stdio/HTTP）+ Skill 清单**（uTools 侧 11 个 AI 工具已实现并通过自动化测试；独立桌面端内置 MCP 尚未实现）
   - 内置 MCP Server（stdio 与本地 SSE/HTTP 两种传输，默认仅 127.0.0.1 + token 鉴权）

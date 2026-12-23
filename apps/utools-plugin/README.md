@@ -44,8 +44,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-utools-plugin.ps1
 ## 在 uTools 8 里本地加载
 
 1. 在 uTools 插件市场安装官方 **uTools 开发者工具**。
-2. 打开开发者工具 → 新建项目 / 导入本地项目，选择本目录（`apps/utools-plugin/plugin.json`）或解压后的 `TodoSuper-utools-plugin-0.1.0` 目录。
-3. 在开发者工具里点击运行（接入开发模式）；主界面会先显示“正在启动待办后台…”，就绪后出现 TodoSuper。
+2. 打开开发者工具 → 新建项目，然后「导入源码工程」，选择本目录的 `apps/utools-plugin/plugin.json` 文件（不是整个目录）。
+3. 在开发者工具里点击「安装（开发模式）」，再点击「打开」；主界面会先显示“正在启动待办后台…”，就绪后出现 TodoSuper。
 4. 在 uTools 主输入框输入 `TodoSuper`、`待办`、`待办清单`、`todos` 等指令即可打开；输入 `工具 AI Agent` 或通过 uTools 的 AI 功能即可看到 11 个 `todo_*` 工具。
 5. 正式分发时，用开发者工具的“构建离线安装包”生成 `.upxs` 再交给用户本地安装。
 
@@ -63,5 +63,6 @@ node --test apps/utools-plugin/tests/plugin.test.js
 
 - 已验证（自动化）：后端进程启动/退出、11 个工具注册与调用、提醒 ACK 与失败重试、清单/logo 检查。
 - 已验证（静态）：`node --check` preload/index/sticky；Rust 两套二进制 release 构建成功。
-- 待验证（真实 uTools 宿主）：本机 uTools 8.0.2 已安装但未安装「uTools 开发者工具」，因此尚未在 uTools 窗口里实际导入工程、点击便签窗口和触发原生通知；`utools.createBrowserWindow` 的窗口效果需在开发者工具里做最终验收。
+- 已验证（真实 uTools 8.0.2，2026-12-23）：在官方 uTools 开发者工具里创建开发项目（应用 ID `zg19zfyx`）、导入 `plugin.json`、安装开发模式并打开主窗口；输入 `写周报 明天 !高 #工作 @30m` 后成功创建任务，界面正确显示高优先级、明天到期、`#工作` 标签和 30 分钟预估。实机截图：[`docs/utools-plugin-running.png`](../../docs/utools-plugin-running.png)。
+- 待真机手测：悬浮便签窗口 `utools.createBrowserWindow`、uTools 原生通知，以及 11 个 `todo_*` 工具在 uTools 宿主内的注册和调用（这些目前仅有自动化测试覆盖）。
 - 未做：官方开发者工具构建的 `.upxs` 离线包、uTools 商店上架、自动更新、独立桌面端内置 MCP Server。

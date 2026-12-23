@@ -17,6 +17,7 @@
 # local tooling / machine-specific mirror config
 .cargo/
 .probe-tauri/
+.tools/
 notes/
 scripts/env.sh
 scripts/fetch_crates.py
