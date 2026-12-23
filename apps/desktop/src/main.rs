@@ -41,7 +41,8 @@ const UI_INDEX: &str = include_str!("../../ui/index.html");
 const UI_APP: &str = include_str!("../../ui/app.js");
 const UI_CSS: &str = include_str!("../../ui/style.css");
 const UI_STICKY: &str = include_str!("../../ui/sticky.html");
-const ICON_BYTES: &[u8] = include_bytes!("../../../assets/icon.ico");
+/// Numeric resource id of the icon group embedded by `build.rs` (1 ICON ...).
+const APP_ICON_RESOURCE_ID: u16 = 1;
 
 const TRAY_CB: u32 = wm::WM_APP + 1;
 const TRAY_TIMER_ID: usize = 1;
@@ -179,21 +180,24 @@ fn show_main(w: &Window) {
 
 // ---------------------------------------------------------------- tray (Win32)
 
-unsafe fn load_icon(path: &Path) -> wm::HICON {
-    let p = wide(&path.to_string_lossy());
-    let h = wm::LoadImageW(
-        std::ptr::null_mut(),
-        p.as_ptr(),
-        wm::IMAGE_ICON,
-        0,
-        0,
-        wm::LR_LOADFROMFILE | wm::LR_DEFAULTSIZE,
-    );
-    if h.is_null() {
-        wm::LoadIconW(std::ptr::null_mut(), wm::IDI_APPLICATION)
-    } else {
-        h as wm::HICON
+/// Load one frame of the icon embedded in this executable. The tray icon must
+/// come from the same resource as the exe/taskbar icon: loading a temporary
+/// file used to fail for explicit sizes and silently fell back to the generic
+/// Windows application icon.
+unsafe fn load_embedded_icon(size: i32) -> wm::HICON {
+    let hinst = ll::GetModuleHandleW(std::ptr::null());
+    let mut flags = 0u32;
+    if size == 0 {
+        flags |= wm::LR_DEFAULTSIZE;
     }
+    wm::LoadImageW(
+        hinst,
+        APP_ICON_RESOURCE_ID as usize as *const u16,
+        wm::IMAGE_ICON,
+        size,
+        size,
+        flags,
+    ) as wm::HICON
 }
 
 unsafe fn add_tray(hwnd: fnd::HWND, hicon: wm::HICON) -> bool {
@@ -468,7 +472,6 @@ fn tray_thread(
     store: Arc<Store>,
     proxy: EventLoopProxy<UserEvent>,
     exe: PathBuf,
-    icon_path: PathBuf,
     tray_hwnd: Arc<AtomicIsize>,
     log_path: PathBuf,
 ) {
@@ -491,7 +494,8 @@ fn tray_thread(
         };
         wm::RegisterClassExW(&wc);
 
-        let hicon = load_icon(&icon_path);
+        let tray_size = wm::GetSystemMetrics(wm::SM_CXSMICON).max(16);
+        let hicon = load_embedded_icon(tray_size);
         let state = Box::new(TrayState {
             proxy,
             store,
@@ -530,9 +534,10 @@ fn tray_thread(
         log_line(
             &log_path,
             &format!(
-                "tray: hwnd=0x{:x} hicon_is_null={} added={} lasterr={}",
+                "tray: hwnd=0x{:x} hicon=0x{:x} source=embedded size={} added={} lasterr={}",
                 hwnd as usize,
-                hicon.is_null(),
+                hicon as usize,
+                tray_size,
                 (*state_ptr).tray_visible,
                 fnd::GetLastError()
             ),
@@ -599,9 +604,19 @@ fn main() {
         }
     }
 
-    // single instance: bring the existing window forward and exit
+    // single instance: bring the existing window forward and exit.
+    // TODO_SUPER_INSTANCE_ID is a diagnostics-only override so an isolated
+    // verification build can run next to the user's installed TodoSuper.
     unsafe {
-        let mutex = wide("Local\\TodoSuperDesktop");
+        let isolated_instance = std::env::var("TODO_SUPER_INSTANCE_ID")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        let mutex_name = match isolated_instance {
+            Some(id) => format!("Local\\TodoSuperDesktop-{id}"),
+            None => "Local\\TodoSuperDesktop".to_string(),
+        };
+        let mutex = wide(&mutex_name);
         let m = th::CreateMutexW(std::ptr::null(), 0, mutex.as_ptr());
         if !m.is_null() && fnd::GetLastError() == fnd::ERROR_ALREADY_EXISTS {
             let title = wide("TodoSuper");
@@ -621,8 +636,6 @@ fn main() {
     let _ = std::fs::write(ui_dir.join("app.js"), UI_APP);
     let _ = std::fs::write(ui_dir.join("style.css"), UI_CSS);
     let _ = std::fs::write(ui_dir.join("sticky.html"), UI_STICKY);
-    let icon_path = dir.join("icon.ico");
-    let _ = std::fs::write(&icon_path, ICON_BYTES);
 
     let store = match Store::open(dir.join("todos.db")) {
         Ok(s) => Arc::new(s),
@@ -735,7 +748,13 @@ fn main() {
     let mh = (760.0 * scale) as i32;
     let main_x = mon_pos.x + ((mon_size.width as i32 - mw) / 2).max(0);
     let main_y = mon_pos.y + ((mon_size.height as i32 - mh) / 2).max(0);
-    let icon = Icon::from_path(&icon_path, None).ok();
+    let icon = match Icon::from_resource(APP_ICON_RESOURCE_ID, None) {
+        Ok(i) => Some(i),
+        Err(e) => {
+            log_line(&log_path, &format!("main window icon resource failed: {e:?}"));
+            None
+        }
+    };
     let main_window = match WindowBuilder::new()
         .with_title("TodoSuper")
         .with_inner_size(LogicalSize::new(1180.0, 760.0))
@@ -743,6 +762,9 @@ fn main() {
         .with_position(PhysicalPosition::new(main_x, main_y))
         .with_visible(!hidden)
         .with_window_icon(icon.clone())
+        // tao's `with_window_icon` only sets ICON_SMALL; the taskbar uses
+        // ICON_BIG, so both must be supplied explicitly.
+        .with_taskbar_icon(icon.clone())
         .build(&event_loop)
     {
         Ok(w) => w,
@@ -866,11 +888,10 @@ fn main() {
     {
         let store_t = store.clone();
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("todo-super.exe"));
-        let icon_path_t = icon_path.clone();
         let tray_hwnd_t = tray_hwnd.clone();
         let log_tray = log_path.clone();
         std::thread::spawn(move || {
-            tray_thread(store_t, proxy, exe, icon_path_t, tray_hwnd_t, log_tray)
+            tray_thread(store_t, proxy, exe, tray_hwnd_t, log_tray)
         });
     }
 
@@ -1006,4 +1027,28 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod embedded_icon_tests {
+    use super::*;
+
+    #[test]
+    fn every_embedded_icon_frame_loads() {
+        // These are the explicit sizes Explorer/taskbar/tray can request from
+        // the PE icon group. A missing frame would make Windows fall back to
+        // a generic icon or scale a blurry one.
+        for size in [16, 20, 24, 32, 40, 48, 64, 128, 256] {
+            unsafe {
+                let h = load_embedded_icon(size);
+                assert!(!h.is_null(), "embedded icon frame {size}px failed to load");
+                wm::DestroyIcon(h);
+            }
+        }
+        unsafe {
+            let h = load_embedded_icon(0);
+            assert!(!h.is_null(), "embedded default icon failed to load");
+            wm::DestroyIcon(h);
+        }
+    }
 }
