@@ -16,7 +16,7 @@
 - 清单（项目）与标签、旧优先级（P0–P4）兼容、到期日 + 时间、提醒、重复规则、预估时长
 - 番茄钟专注计时（含休息、统计），统计页查看完成趋势
 - 桌面外壳：系统托盘、全局快捷键 `Ctrl+Alt+S` 呼出置顶便签悬浮窗、Windows 原生 Toast 到期提醒
-- **提醒更可靠**：新任务填写截止日期和时间后默认在截止时提醒，弹窗和快捷添加都可设置提前分钟或关闭；设置页可“发送测试通知”，失败会显示原因码并写入 `desktop.log`。发送失败最多退避重试 5 次（15/30/60/120 秒），仍未接受则保持未提醒并在下次启动重试；只有 Windows 接受通知才标记已提醒。请从桌面/开始菜单的 TodoSuper 快捷方式启动：安装器/更新器会写入通知应用身份（`TodoSuper.Desktop`）；本机打包脚本还会把运行副本放到普通 `%LOCALAPPDATA%\Programs\TodoSuper\versions\`，避免直接运行带低完整性标签的工作区 `dist` exe 被 Windows 拒绝通知
+- **提醒更可靠**：新任务填写截止日期和时间后默认在截止时提醒，弹窗和快捷添加都可设置提前分钟或关闭；设置页可“发送测试通知”，失败会显示原因码并写入 `desktop.log`。发送失败最多退避重试 5 次（15/30/60/120 秒），仍未接受则保持未提醒并在下次启动重试；只有 Windows 接受通知才标记已提醒。请从桌面/开始菜单的 TodoSuper 快捷方式启动：安装器/更新器会写入通知应用身份（`TodoSuper.Desktop`）；本机打包脚本会把 release 白名单原位部署到普通固定目录 `%LOCALAPPDATA%\Programs\TodoSuper\`（保留旧数据/旧版本，清理发布文件 MotW），避免直接运行带低完整性标签的工作区 `dist` exe 被 Windows 拒绝通知
 - 主题：浅色 / 深色一键切换，**原生标题栏与窗口边框随主题变色**（Windows 11 DWM caption/border/text 颜色；Win10 沉浸式暗色）
 - 本地 HTTP API（`127.0.0.1` 随机端口）+ SQLite 单文件存储 + 每日自动备份（保留 7 份）
 - 纯单色 SVG 图标（`fill="currentColor"`），无输入法表情符号
@@ -26,7 +26,9 @@
 
 ## 运行
 
-发行版在 `dist/`（不随仓库提交），运行 `scripts\package.ps1` 可重新生成。正式打包会把干净 payload 复制到 `%LOCALAPPDATA%\Programs\TodoSuper\versions\<build>\` 并把桌面/开始菜单快捷方式指向该运行副本（本机工作区文件带 Low 完整性标签，直接从 `dist` 启动会导致 Windows 拒绝原生 Toast 并把数据回退到程序目录）；请用快捷方式启动，不要直接从 `dist` 运行。安装版解压 `TodoSuper-0.1.0-Setup.zip` 后运行 `Install.cmd`；绿色版解压到普通用户目录后双击 `todo-super.exe`。详见 [docs/INSTALL.md](docs/INSTALL.md)：
+发行版在 `dist/`（不随仓库提交），运行 `scripts\package.ps1` 可重新生成。正式打包把 release 白名单原位部署到固定 `%LOCALAPPDATA%\Programs\TodoSuper\`，清理发布文件的 `Zone.Identifier`（Mark of the Web），并写桌面/开始菜单快捷方式指向固定根与 `TodoSuper.Desktop` AUMID。旧 `TodoSuperData`、旧 `versions\<build>` 与无关文件保留；不再生成新版本子目录，也不强杀无法确认的进程。安装版解压 `TodoSuper-0.1.0-Setup.zip` 后运行 `Install.cmd`（安装器同样只部署白名单并清发布文件 MotW；绿色版可在普通目录解压运行）。
+
+> **Windows 安全提示边界**：本项目免费开源且当前未购买 Authenticode 代码签名证书。清理“来自 Internet”标记只能解决本机 MotW 标记；Windows SmartScreen/“未知发布者”仍可能提示，尤其对从网络下载的绿色包。请勿全局关闭 Defender/SmartScreen，也不要相信“免费证书”能冒充受信任发行者；需确认文件来源与 SHA-256。详见 [docs/INSTALL.md](docs/INSTALL.md)：
 
 - `todo-super.exe` 与 `WebView2Loader.dll` **必须放在同一目录**
 - 依赖系统自带的 Microsoft Edge WebView2 Runtime（Win10/11 一般已预装）

@@ -29,6 +29,13 @@ function Assert([bool]$cond, [string]$msg) {
   $script:passed++
   Write-Host "[PASS] $msg"
 }
+function Has-Zone([string]$Path) {
+  $streams = @(Get-Item -LiteralPath $Path -Stream * -ErrorAction Stop | ForEach-Object { $_.Stream })
+  return ($streams -contains 'Zone.Identifier')
+}
+function Add-Zone([string]$Path) {
+  Set-Content -LiteralPath $Path -Stream 'Zone.Identifier' -Value "[ZoneTransfer]`r`nZoneId=3" -Encoding ASCII
+}
 function Run-Update([string[]]$argList) {
   $raw = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $updater @argList 2>$null
   $code = $LASTEXITCODE
@@ -43,6 +50,8 @@ function Reset-Target {
   Set-Content -LiteralPath (Join-Path $target 'legacy-only.txt') -Value 'keep me' -Encoding ASCII
   Set-Content -LiteralPath (Join-Path $target 'README.txt') -Value 'OLD VERSION README' -Encoding ASCII
   Set-Content -LiteralPath (Join-Path $target 'version.txt') -Value $curVer -Encoding ASCII
+  # Simulate an installed copy that acquired Mark of the Web before updating.
+  foreach ($name in @('todo-super.exe', 'WebView2Loader.dll', 'README.txt')) { Add-Zone (Join-Path $target $name) }
 }
 try {
   # Fixture "new release" built from the real desktop payload.
@@ -101,6 +110,9 @@ try {
   Assert (Test-Path -LiteralPath (Join-Path $target 'new-feature.txt')) 'new files from update are installed'
   Assert (Test-Path -LiteralPath (Join-Path $target 'legacy-only.txt')) 'unrelated existing files are preserved'
   Assert (Test-Path -LiteralPath (Join-Path $target 'todosuper-mcp.exe')) 'MCP sidecar remains in install dir'
+  foreach ($name in @('todo-super.exe', 'WebView2Loader.dll', 'todosuper-mcp.exe', 'README.txt', 'update.ps1')) {
+    Assert (-not (Has-Zone (Join-Path $target $name))) "updated file has no Zone.Identifier: $name"
+  }
 
   # Rollback: the new archive adds a directory where the old install has a file, so copying fails after backup succeeds.
   Reset-Target

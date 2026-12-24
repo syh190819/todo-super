@@ -102,6 +102,12 @@ try {
     $parent = Split-Path -Parent $dest
     if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force $parent | Out-Null }
     Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
+    # The archive is downloaded; extraction or browser-originated files may
+    # carry Mark of the Web. Deployed programs must not keep Zone.Identifier.
+    Unblock-File -LiteralPath $dest -ErrorAction Stop
+    if (@(Get-Item -LiteralPath $dest -Stream * | ForEach-Object { $_.Stream }) -contains 'Zone.Identifier') {
+      throw "Zone.Identifier is still present after update: $dest"
+    }
     $copied.Add($dest)
   }
   if (-not $NoRestart) {

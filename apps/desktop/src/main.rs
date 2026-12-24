@@ -50,6 +50,9 @@ const UI_STICKY: &str = include_str!("../../ui/sticky.html");
 const APP_ICON_RESOURCE_ID: u16 = 1;
 
 const TRAY_CB: u32 = wm::WM_APP + 1;
+// Posted by packaging/deploy-runtime.ps1 before replacing a running install.
+// The tray menu's Quit path owns cleanup (sticky state, icon, desktop.json).
+const TRAY_GRACEFUL_QUIT: u32 = wm::WM_APP + 2;
 const TRAY_TIMER_ID: usize = 1;
 const TRAY_RETRY_TIMER_ID: usize = 2;
 const TRAY_RETRY_MS: u32 = 3000;
@@ -618,6 +621,13 @@ unsafe extern "system" fn tray_proc(
                         let _ = st.proxy.send_event(UserEvent::ShowMain { quick_add: false });
                     }
                 }
+            }
+            0
+        }
+        m if m == TRAY_GRACEFUL_QUIT => {
+            let sp = wm::GetWindowLongPtrW(hwnd, wm::GWLP_USERDATA) as *const TrayState;
+            if !sp.is_null() {
+                let _ = (*sp).proxy.send_event(UserEvent::Quit);
             }
             0
         }

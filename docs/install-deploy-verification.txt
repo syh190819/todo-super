@@ -1,0 +1,47 @@
+TodoSuper 固定目录部署 / Mark of the Web 清理 / 安装器隔离验收
+日期：2026-12-24（Asia/Shanghai）
+范围：用户反馈从快捷方式启动仍见 Windows 保护提示后的分发链路加固与取证。
+
+一、已核实的现场与边界
+- 仅检查本机当前用户目录和设置，没有删除/迁移/重建用户待办数据库，没有关闭 Defender、SmartScreen 或执行策略。
+- 本轮反馈出现“Windows 保护提示”时的具体触发未捕获：Defender 操作/检测事件未显示该次拦截，SmartScreen 事件通道未启用；不能声称已证明本次提示的直接原因。
+- 旧部署策略把程序放在 %LOCALAPPDATA%\Programs\TodoSuper\versions\<build>\ 并让快捷方式指向版本子目录。现在改为固定 %LOCALAPPDATA%\Programs\TodoSuper\todo-super.exe。
+- 当前 exe 没有 Authenticode 签名：Get-AuthenticodeSignature → Status=NotSigned。免费开源不等于有受信任签名；清 Mark of the Web 不能保证消除 SmartScreen 的“未知发布者”提示。没有用自签名/伪造证书冒充受信任发行者。
+
+二、实现（提交前工作树）
+- packaging/deploy-runtime.ps1：固定目录原位部署发布白名单（exe、loader、MCP、update.ps1、version.txt、README、docs、skills）；不复制 payload 的 TodoSuperData、日志、db；只替换发布文件，备份/失败恢复仅涉及本次触碰的文件；保留其它旧文件/旧 versions/用户数据。stage 与目标均 Unblock-File 并读回确认不含 Zone.Identifier。对固定目录内运行的桌面进程：定位其 TodoSuperTrayWnd，向正确 PID 发 WM_APP+2，由新代码走 UserEvent::Quit 正常退出；找不到窗口/归属不明/超时则报错，不强行覆盖或终止。
+- apps/desktop/src/main.rs：托盘窗口新增 WM_APP+2 处理分支，转交 UserEvent::Quit 复用已有退出清理。
+- packaging/install.ps1：仅复制白名单发行文件，对每个已安装发布文件 Unblock-File 并断言没有 Zone.Identifier；保留旧安装目录中无关数据文件。
+- packaging/update.ps1：每个成功复制的更新文件 Unblock-File 并断言没有 Zone.Identifier，失败由已有回滚路径恢复。
+- scripts/test-updater.ps1：夹具在更新前给旧 exe/dll/README 注入 Zone.Identifier，更新后断言 5 个发布文件均无该 ADS。
+- scripts/test-deploy.ps1（新增）：只用 .tmp\deploy-tests 夹具，验证部署/安装、清标记、旧数据及数据流不变、幂等、隔离真实进程正常退出换包。
+
+三、最终产物（17:13 重打包后实测）
+Payload：dist\TodoSuper-0.1.0-win-x64-build-20261224-171331
+- todo-super.exe：9,341,776 bytes；SHA-256 9beac4ceb2ccafdcd4d3e1f2008fbc1dc7853be2dbd0748038e2fa14320816d
+- WebView2Loader.dll：165,968 bytes；SHA-256 609c974a8cdd6a76a745b3d81b62f321d79f2dc8f4929e1eea8469d9d78baf79
+- todosuper-mcp.exe：5,730,981 bytes；SHA-256 09c56b148a0291a2008e4812b501f36dea8329d22f05976407703ca2a4456467
+- dist\TodoSuper-0.1.0-win-x64.zip：5,627,903 bytes；SHA-256 f18d430c78c96c13a0cf2cde6dcc50c4706386114dd2ff2377161923534dfaee
+- dist\TodoSuper-0.1.0-Setup.zip：5,631,945 bytes；SHA-256 66595e477aefdab18b8a33648e22772a04e84994e213c09d5c77d4076e286e9d
+- dist\TodoSuper-utools-plugin-0.1.0.zip：2,356,379 bytes；SHA-256 5839b5169889a19b974593443892a99f98e0f0640230101ce373ba3ef6159c75（未重新操作 uTools）
+- 固定安装副本 todo-super.exe 与 payload 的 SHA-256 完全相同；安装副本 README.txt（5,040 bytes）含固定目录与 Windows 安全提示说明。
+
+四、固定安装目录读回
+目录：%LOCALAPPDATA%\Programs\TodoSuper（本机 C:\Users\admin\AppData\Local\Programs\TodoSuper）
+- Get-Item -Stream *：todo-super.exe、WebView2Loader.dll、todosuper-mcp.exe、update.ps1、README.txt 均只有 :$DATA，无 Zone.Identifier。
+- 桌面快捷方式 TodoSuper.lnk：target=...\Programs\TodoSuper\todo-super.exe；AppUserModelID=TodoSuper.Desktop。
+- 开始菜单 Programs\TodoSuper.lnk：target 同上；AppUserModelID=TodoSuper.Desktop。
+- 旧 versions、dist 历史 payload 与用户数据目录均未清理或迁移。
+
+五、最终测试（重打包后重跑）
+- cargo test --workspace --offline：37 passed / 0 failed（core 17、reminders_api 4、two_axes 5、desktop 9、MCP 2）。
+- node --check apps\ui\app.js：退出 0；node --test apps\ui\layout.test.js apps\ui\utility-buttons.test.js apps\ui\reminders.test.js apps\utools-plugin\tests\plugin.test.js：33 passed / 0 failed。
+- scripts\test-updater.ps1：ALL UPDATER TESTS PASSED (31 assertions)，含 5 个发布文件更新后无 Zone.Identifier。
+- scripts\test-shortcut.ps1：15 assertions passed，预期负例 stderr 不属于测试失败。
+- scripts\test-deploy.ps1（不加 -SkipLiveProcess）：ALL DEPLOY TESTS PASSED (36 assertions)，含固定部署、安装器、清标记、旧数据/旧 streams 保留、隔离真实进程 graceful exit 后替换成功。
+- python scripts\verify-mcp.py --exe ...\todosuper-mcp.exe --report docs\mcp-verification.json：stdio 43 + HTTP 14，共 57 断言、11 工具真实调用，temp cleaned=True，退出 0。
+
+六、未验证 / 需用户复测
+- 没有通过 GUI 点击真实桌面进程的启动并肉眼确认“不再弹任何 Windows 保护提示”；SmartScreen 信誉属于操作系统/签名/下载来源，不由本项目单方面保证。
+- 本机工作区 dist 与固定目录的发布文件已无 Zone.Identifier；从外网下载到其它机器的 zip 仍可能被浏览器打标，绿色版不执行安装器/部署器的清除步骤；安装版与自动更新器会清其写入的发布文件。
+- 没有购买/配置受信任 Authenticode 证书，没有关闭安全功能，也没有生成“免费根证书”。要让陌生机器上的未签名分发完全不出现 Microsoft Defender SmartScreen 提示，需受信任代码签名并积累信誉；这超出“免费且不改系统安全设置”的范围。

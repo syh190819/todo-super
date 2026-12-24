@@ -1,7 +1,7 @@
 TodoSuper 0.1.0 免安装版（Windows x64）
 ==========================================
 
-启动：双击 todo-super.exe
+启动：安装版请用桌面/开始菜单的 TodoSuper 快捷方式（指向固定安装目录 %LOCALAPPDATA%\Programs\TodoSuper）；绿色版解压到普通文件夹后双击 todo-super.exe。
 注意：todo-super.exe 与 WebView2Loader.dll 必须保持在同一个文件夹里。
 
 系统要求
@@ -28,6 +28,7 @@ TodoSuper 0.1.0 免安装版（Windows x64）
 - 如果资源管理器(taskmgr)重启，程序会自动重新注册托盘图标
 - 受限启动环境（低完整性/沙盒启动器）里系统可能拒绝注册托盘图标：程序会自动改为普通窗口模式，点 X 直接退出；到期提醒仍会尝试 Windows 原生 Toast，失败或托盘不可用时打开主窗口兜底。数据目录也可能自动回退到本文件夹下的 TodoSuperData\。要获得完整托盘/开机自启体验，请在资源管理器中直接双击 todo-super.exe。
 - 到期提醒使用 Windows 原生通知：任务需填写截止日期和时间；新建任务默认开启“到期提醒”（提前 0 分钟=截止时提醒），可在任务里改提前量或关闭。请从桌面或开始菜单的 TodoSuper 快捷方式启动，安装/更新脚本会给快捷方式写入通知应用身份。
+- Windows 安全提示：浏览器下载的安装包/压缩包可能带“来自 Internet”标记（Mark of the Web），未签名程序首次运行可能被 SmartScreen 拦截。当前发布包没有 Authenticode 代码签名；安装器和自动更新器会清理写入程序目录的发布文件的该标记，不清理用户数据；若从安全软件隔离区或系统弹窗拦截，请先核对来源与 SHA-256，不要全局关闭 Defender/SmartScreen。免费开源本身不会自动免除 Windows 的未知发布者提示。
 - 收不到提醒时：打开左下角“设置 → 桌面提醒 → 发送测试通知”。失败会在设置页显示原因码，同时写入数据目录下 desktop.log（例如 TOAST_DISABLED_FOR_APP / TOAST_DISABLED_FOR_USER / TOAST_SHOW_FAILED_0x...）。发送失败最多尝试 5 次（间隔 15/30/60/120 秒），之后保持未提醒并在下次启动重新尝试；不会把失败当成功。
 
 安装、卸载、开机自启与自动更新

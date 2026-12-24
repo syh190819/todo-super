@@ -13,9 +13,9 @@
 | `TodoSuper-0.1.0.upxs` | uTools 官方开发者工具构建出的离线插件包，见 [utools-offline-upxs.md](utools-offline-upxs.md)。 |
 | `TodoSuper-utools-plugin-<版本>.zip` | uTools 插件源码包（导入官方开发者工具用，不是 `.upxs`）。 |
 
-`dist\` 不进入 git。当前没有 Authenticode 代码签名证书，Windows SmartScreen 可能对陌生来源的 zip/exe 给出提示。
+`dist\` 不进入 git。当前没有 Authenticode 代码签名证书，Windows SmartScreen 可能对陌生来源或未签名程序给出“未知发布者 / Windows 已保护你的电脑”提示。清理 Mark of the Web（`Zone.Identifier`）只能去掉本机的“来自 Internet”标记，不等于获得数字签名或 SmartScreen 信誉，也不能保证提示一定消失；免费开源不免除这一提示。请保留系统安全防护，不要把全局关闭 SmartScreen 当安装步骤。
 
-**本机打包的运行副本**：若打包工作区（或其父目录）带 NTFS Low 完整性标签，直接从 `dist` 启动的进程会被 Windows 以低完整性运行，原生 Toast 会被拒绝，数据还会回退到 exe 同目录。因此 `scripts\package.ps1` 正常流程会调用 `packaging\deploy-runtime.ps1` 把干净 payload 复制到 `%LOCALAPPDATA%\Programs\TodoSuper\versions\<build>\`，并把桌面/开始菜单快捷方式指向该副本（同时写入 `TodoSuper.Desktop` AUMID）。`dist` 仍保留作发布归档，但不要把它当日常运行目录；每次重新打包都会生成新的版本副本并更新快捷方式。把绿色 zip 解压到普通用户目录（不是带 Low 标签的工作区）后直接运行同样可以；数据目录规则见第 3 节。
+**固定安装目录与不信任标记**：若打包工作区（或其父目录）带 NTFS Low 完整性标签，直接从 `dist` 启动的进程会被 Windows 以低完整性运行，原生 Toast 会被拒绝，数据还会回退到 exe 同目录。浏览器下载到本机的 zip/exe 还可能带有 `Zone.Identifier`（Mark of the Web），Windows 会对它显示安全警告或交给 SmartScreen 检查。因此 `scripts\package.ps1` 正常流程会调用 `packaging\deploy-runtime.ps1`，将 release 白名单原位部署到固定 `%LOCALAPPDATA%\Programs\TodoSuper\`（不再创建或指向 `versions\<build>`），并逐文件清理发布文件（含 docs、skills 文本）的 `Zone.Identifier`、读回确认；桌面/开始菜单快捷方式指向固定根 exe 并写入 `TodoSuper.Desktop` AUMID。部署前如有安装目录内进程，只向带新退出信号的桌面进程发正常退出请求并等待；不能确认或超时就报错，不覆盖运行中文件、不强杀。发布白名单之外的用户文件、旧 `TodoSuperData`、旧 `versions` 与历史 `dist` 保留，不做迁移。`dist` 只作发布归档，不要当日常运行目录。绿色版不含这一现场清理步骤，且仍需 WebView2 Runtime；若下载的绿色 zip 带标记，解压后的 exe 仍可能被 Windows 警告，这是未签名分发的边界。
 
 ## 2. 安装（每用户，无需管理员）
 
@@ -56,7 +56,7 @@ Install.cmd -NoLaunch -NoShortcuts            # 只复制文件，不启动、�
 1. `packaging/update.ps1 -Mode check` 读取安装目录 `version.txt`，请求公开仓库 GitHub `releases/latest`。
 2. 只有 tag 语义版本 **大于** 当前版本，且同时存在 `TodoSuper-*-win-x64.zip` 与校验文件（`SHA256SUMS*.txt` / `SHA256(s).txt` / `TodoSuper-*.zip.sha256`）时，界面才显示「下载并安装更新」。
 3. 用户确认后应用启动同目录的 `update.ps1 -Mode apply -InstallDir <目录> -WaitPid <应用PID>` 并退出。脚本下载安装 zip 和校验文件，**必须**找到该 zip 的 SHA-256 条目且匹配，否则拒绝；还会拒绝包含 `..`、绝对路径等越界条目的压缩包，并检查包内存在 `todo-super.exe`、`todosuper-mcp.exe`、`update.ps1`。
-4. 通过校验后等待旧进程退出（超时则强制结束），把整个安装目录备份到临时目录，逐文件覆盖。覆盖中途失败会恢复所有本次已触碰的旧文件，并删除本次新增的文件；可能遗留空目录。成功后清理临时目录并可选重启新版本。
+4. 通过校验后等待旧进程退出（超时则强制结束），把整个安装目录备份到临时目录，逐文件覆盖；每个写入的发布文件都调用 `Unblock-File` 并读回确认没有 `Zone.Identifier`。覆盖中途失败会恢复所有本次已触碰的旧文件，并删除本次新增的文件；可能遗留空目录。成功后清理临时目录并可选重启新版本。
 5. 网络失败、404、缺少 `version.txt`、同目录没有 `update.ps1` 等情况返回 `{ "ok": false, "error": "..." }`，当前安装不变。应用收到的只是「更新程序已启动」，真正安装结果由 `update.ps1` 的 stdout JSON 表示，界面不实时展示下载进度。
 
 ### 发布一个可更新的版本
@@ -80,7 +80,15 @@ $name = Split-Path $zip -Leaf
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
 ```
 
-脚本覆盖 26 条断言：同版本不提示、新版本可更新、缺校验资产不可更新、缺校验拒绝、篡改哈希拒绝、校验通过后替换成功并保留 MCP/无关文件、复制中途失败回滚（旧版本/README 恢复、新增文件移除、冲突旧文件保留）、zip 路径穿越拒绝。测试结束清理 `.tmp\updater-tests`，不会启动或重启真实应用。
+脚本覆盖 31 条断言：同版本不提示、新版本可更新、缺校验资产不可更新、缺校验拒绝、篡改哈希拒绝、校验通过后替换成功并保留 MCP/无关文件、复制中途失败回滚（旧版本/README 恢复、新增文件移除、冲突旧文件保留）、zip 路径穿越拒绝，以及更新前夹具带 `Zone.Identifier` 时更新后 exe/dll/MCP/README/update.ps1 的标记均已清除。测试结束清理 `.tmp\updater-tests`，不会启动或重启真实应用。
+
+固定目录安装/部署回归在 `scripts\test-deploy.ps1`（默认全部使用 `.tmp\deploy-tests` 夹具，不动真实安装目录与真实数据）：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-deploy.ps1
+```
+
+覆盖 36 条断言：固定目录幂等部署与白名单、部署/安装时清 `Zone.Identifier`、源 payload 不被修改、旧文件/旧版本/遗留数据与其数据流不被改动、安装器不带入运行数据、隔离真实进程收到正常退出请求后换包且新文件无标记。`-SkipLiveProcess` 只用于无桌面会话；`-KeepWork` 仅为诊断保留 `.tmp\deploy-tests`。证据见 [install-deploy-verification.txt](install-deploy-verification.txt)。
 
 当前仓库尚无 GitHub Release，因此实时检查会得到 `No published GitHub Release was found (404)` 的友好提示（`ok:false`），不会假装已有更新。真实网络下载→退出→替换→重启的整链路尚未在发布 Release 后验收；脚本的在位替换与回滚已通过上述隔离测试。
 
@@ -94,6 +102,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
 ```
 
-`scripts\package.ps1` 依次编译桌面版、MCP 与无窗口后端，复制 WebView2Loader、`packaging\update.ps1`、`version.txt`、MCP/Skill 到安装目录，生成绿色 zip、插件源码 zip、安装器 zip，并运行 `build-utools-plugin.ps1`。已有 `.upxs` 是官方开发者工具产物，不由该脚本重新生成，见 [utools-offline-upxs.md](utools-offline-upxs.md)。
+`scripts\package.ps1` 依次编译桌面版、MCP 与无窗口后端，向新的干净 payload 目录复制 WebView2Loader、`packaging\update.ps1`、`version.txt`、MCP/Skill 与 README，生成绿色 zip、插件源码 zip、安装器 zip，并运行 `build-utools-plugin.ps1`。未加 `-NoShortcuts` 时随后调用 `deploy-runtime.ps1` 原位更新固定 `%LOCALAPPDATA%\Programs\TodoSuper`（只部署白名单、清 MotW、保留旧数据/旧版本），再以 `update-shortcut.ps1` 写入/读回快捷方式与 AUMID。已有 `.upxs` 是官方开发者工具产物，不由该脚本重新生成，见 [utools-offline-upxs.md](utools-offline-upxs.md)。
 
 自动化脚本故意全部保持 ASCII，以便 Windows PowerShell 5.1 在没有 UTF-8 BOM 时正确解析；修改脚本后请保持这一点。桌面端更新卡片中的中文在 `apps/ui/app.js` 内。

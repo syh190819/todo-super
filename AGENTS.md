@@ -18,10 +18,10 @@
 | `crates/todo-core/` | 核心库：模型、SQLite Store、自然语言解析、重复规则、双轴、统计、备份、更新逻辑、本机 API；`src/paths.rs` 解析数据目录。 |
 | `apps/ui/` | 共享原生前端 `index.html`、`app.js`、`layout.js`、`style.css`、`sticky.html` 及测试。`apps/desktop/src/main.rs` 与 `apps/headless/src/main.rs` 通过 `include_str!` 在**编译期**嵌入这些文件；改 UI 后必须重新构建（发包时重新运行 `scripts\package.ps1`），改 `dist\` 内副本无效。 |
 | `apps/utools-plugin/` | uTools 8 插件源码（`plugin.json`、`preload.js`、`lib/`、测试等）；当前暂停，勿当作主线主动开发。 |
-| `packaging/` | `install.ps1`、`uninstall.ps1`、`update.ps1`、`update-shortcut.ps1`、`deploy-runtime.ps1`（把干净 payload 复制到 Medium 目录作快捷方式运行副本）、`shortcut-aumid.ps1`（写/读 PKEY_AppUserModel_ID）、`Install.cmd`、`desktop-readme.txt`：每用户安装/卸载、应用内更新器、快捷方式维护。 |
-| `scripts/` | `package.ps1` 总打包；`build-installer.ps1`、`build-utools-plugin.ps1` 子步骤；`verify-mcp.py` 黑盒验收；`test-updater.ps1`、`test-shortcut.ps1` 隔离回归。其余工具脚本不是发布主链。 |
+| `packaging/` | `install.ps1`、`uninstall.ps1`、`update.ps1`、`update-shortcut.ps1`、`deploy-runtime.ps1`（把 release 白名单原位部署到固定 `%LOCALAPPDATA%\Programs\TodoSuper`，清除发布文件的 `Zone.Identifier`，安全停止运行中的 TodoSuper 并保留数据/旧文件）、`shortcut-aumid.ps1`（写/读 PKEY_AppUserModel_ID）、`Install.cmd`、`desktop-readme.txt`：每用户安装/卸载、应用内更新器、快捷方式维护。 |
+| `scripts/` | `package.ps1` 总打包；`build-installer.ps1`、`build-utools-plugin.ps1` 子步骤；`verify-mcp.py` 黑盒验收；`test-updater.ps1`、`test-shortcut.ps1`、`test-deploy.ps1` 隔离回归。其余工具脚本不是发布主链。 |
 | `skills/todosuper/SKILL.md` | 随桌面包发布的 Agent Skill，说明 11 个 MCP 工具用法与数据边界。 |
-| `docs/` | `MCP.md`、`INSTALL.md`、`utools-offline-upxs.md` 等说明，以及验证报告与截图证据（如 `docs/mcp-verification.json`、`docs/reminder-verification.txt`、`docs/buttons-before-*.png`、`docs/buttons-after-*.png`）。 |
+| `docs/` | `MCP.md`、`INSTALL.md`、`utools-offline-upxs.md` 等说明，以及验证报告与截图证据（如 `docs/mcp-verification.json`、`docs/reminder-verification.txt`、`docs/install-deploy-verification.txt`、`docs/buttons-before-*.png`、`docs/buttons-after-*.png`）。 |
 | `dist/` | 本地产物目录，**被 `.gitignore` 忽略，不入 git**。含绿色包、Setup、uTools 源码 zip 与历史目录；详见第 4 节。 |
 | `assets/`、`notes/` | 图标/截图素材、历史笔记（`notes/` 被忽略）；都不是运行时数据的存放处。 |
 
@@ -69,11 +69,13 @@ node --check apps\ui\app.js
 node --test apps\ui\layout.test.js apps\ui\utility-buttons.test.js apps\ui\reminders.test.js apps\utools-plugin\tests\plugin.test.js
 # 当前基线：33 tests / 33 pass / 0 fail；第一项是语法检查
 
-# 安装器/更新器隔离回归（只用临时夹具和本地打包文件，不联网、不启动真实应用）
+# 安装器/更新器隔离回归（只用临时夹具和本地打包文件，不联网，不改真实安装/数据）
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
-# 当前基线：26 条断言全部通过
+# 当前基线：31 条断言全部通过（含更新后 exe/dll/mcp/README/update.ps1 无 Zone.Identifier）
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-shortcut.ps1
 # 当前基线：15 条断言通过（含 AUMID 写读校验）；负例的预期 stderr 不等于测试失败
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-deploy.ps1
+# 当前基线：36 条断言全部通过；含固定目录安装/部署、MOTW 清理、旧数据保留及隔离真实进程优雅退出换包
 ```
 
 脚本级 PowerShell 测试用 `powershell.exe`（Windows PowerShell 5.1）；这些 `.ps1` 当前为 ASCII 且兼容无 BOM 的 Windows PowerShell 5.1，改动时保持该兼容性，除非同步验证。
@@ -84,18 +86,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-shortcut.ps
 
 1. 确认工作树只含本次要发布的变更、测试全绿；需升版本时改 `apps/desktop/Cargo.toml` 的 `version`（`package.ps1`/`build-installer.ps1` 从它取版本，`build-utools-plugin.ps1` 从 `apps/headless/Cargo.toml` 取插件源码包版本）。构建/打包前先按 3.1 设置 `TMP/TEMP` 与工具环境。
 2. 在仓库根目录运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1`。正式发布**不得加 `-NoShortcuts`**。脚本依次编译三个 Rust release 包，向新的干净目录发布绿色 payload 并生成 zip，然后调用 `build-utools-plugin.ps1`、`build-installer.ps1`、`packaging/update-shortcut.ps1`。
-3. **快捷方式强制要求 + 运行副本**：工作区目录在本机带 `Low Mandatory Level` 标签，从 `dist` 直接启动会被 Windows 降为低完整性，WinRT Toast 返回 `0x80073D54` 且数据目录回退到程序目录。正常打包时 `package.ps1` 调用 `packaging\deploy-runtime.ps1 -PayloadDir <publishDir>`，把白名单文件复制到普通 `%LOCALAPPDATA%\Programs\TodoSuper\versions\<build>\`（不覆盖已有目录，不带运行数据），再由 `update-shortcut.ps1 -ExePath <runtimeDir>\todo-super.exe` 写桌面/开始菜单快捷方式与 `TodoSuper.Desktop` AUMID 并回读。快捷方式必须指向本次最新 runtime，而不是 `dist` 或旧安装根目录。若手工重定向，显式运行（示例为当前最终 runtime）：
+3. **固定安装目录 + 快捷方式强制要求**：工作区目录在本机带 `Low Mandatory Level` 标签，从 `dist` 直接启动会被 Windows 降为低完整性，WinRT Toast 返回 `0x80073D54` 且数据目录回退到程序目录；浏览器下载的 zip 若带 Mark of the Web（`Zone.Identifier`），解压出的未签名 exe 还可能触发 Windows SmartScreen/安全警告。正常打包时 `package.ps1` 调用 `packaging\deploy-runtime.ps1 -PayloadDir <publishDir>`，把发布白名单原位复制到普通 `%LOCALAPPDATA%\Programs\TodoSuper`（不带运行数据、保留 `TodoSuperData`/旧 `versions`/其它旧文件；逐文件清 `Zone.Identifier` 并读回；读回 exe SHA-256）。有安装目录内进程时，仅对带新 `WM_APP+2` 优雅退出信号的当前桌面进程发退出请求并等它退出；无法确认或超时则报错，不覆盖正在运行的文件，不迁移/删除数据。随后 `update-shortcut.ps1 -ExePath "$env:LOCALAPPDATA%\Programs\TodoSuper\todo-super.exe"` 写桌面/开始菜单快捷方式、目标/工作目录/图标与 `TodoSuper.Desktop` AUMID 并回读。快捷方式必须指向固定安装根，不是 `dist` 或 `versions\<build>`。若手工重定向：
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging\update-shortcut.ps1 -ExePath "$env:LOCALAPPDATA\Programs\TodoSuper\versions\TodoSuper-0.1.0-win-x64-build-20261224-162759\todo-super.exe"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging\update-shortcut.ps1 -ExePath "$env:LOCALAPPDATA\Programs\TodoSuper\todo-super.exe"
 ```
 
 该脚本只创建/重定向 TodoSuper 自己的两个 `.lnk`，不启动或结束进程；它要求同目录存在 `WebView2Loader.dll`，读回不一致会抛错。快捷方式回归用 `scripts\test-shortcut.ps1`。
 
 4. `dist\` 当前产物（版本占位以实际为准，`dist/` 不入 git）：
-   - `TodoSuper-<版本>-win-x64-build-<时间戳>\`：本次干净绿色 payload；若普通名 `TodoSuper-<版本>-win-x64\` 尚不存在则首次使用普通名。按上面第3步再复制到 runtime 目录，快捷方式指向 runtime，不直接指向 payload。
-   - `TodoSuper-<版本>-win-x64.zip`：免安装绿色包，也是自动更新器唯一接受的更新资产格式。当前 0.1.0 为 16:27 构建（`dist\TodoSuper-0.1.0-win-x64-build-20261224-162759\`，5,627,525 bytes，SHA-256 `a7eb39491a3db5b01da98c9b71bf365acc3f30013b7ee5d1867e18a24f89c033`）；最终 exe 9,341,769 bytes，SHA-256 `ae549839336a0ba5fed6bf3f9e5ff90e31301acbc99f39d71aeca22ce31df83b`，部署 runtime 同哈希。payload 根目录只应有 exe/mcp/loader/update/version/README/docs/skills，不得有 `TodoSuperData`。
-   - `TodoSuper-<版本>-Setup.zip`：每用户安装器包（解压后 `Install.cmd`，默认装到 `%LOCALAPPDATA%\Programs\TodoSuper`），**不是**更新器资产。当前 5,631,190 bytes，SHA-256 `e459cdf32275e41a98ce17a6d8a78775c8ca4a1b7f42f53805a256923cb90163`。
+   - `TodoSuper-<版本>-win-x64-build-<时间戳>\`：本次干净绿色 payload 归档；若普通名 `TodoSuper-<版本>-win-x64\` 尚不存在则首次使用普通名。打包后的运行位置是固定 `%LOCALAPPDATA%\Programs\TodoSuper`（原位白名单部署，不带数据），快捷方式指向固定根；不要把 payload 当日常运行目录。`versions\` 是历史策略产物，只保留不清理。
+   - `TodoSuper-<版本>-win-x64.zip`：免安装绿色包，也是自动更新器唯一接受的更新资产格式。当前 0.1.0 为 17:13 最终构建（`dist\TodoSuper-0.1.0-win-x64-build-20261224-171331\`，5,627,903 bytes，SHA-256 `f18d430c78c96c13a0cf2cde6dcc50c4706386114dd2ff2377161923534dfaee`）；最终 exe 9,341,776 bytes，SHA-256 `9beac4ceb2ccafdcd4d3e1f2008fbc1dc7853be2dbd0748038e2fa14320816d`，固定安装目录 exe 同哈希。payload 根目录只应有 exe/mcp/loader/update/version/README/docs/skills，不得有 `TodoSuperData`。17:13 重打包只因收尾更新了 `packaging\desktop-readme.txt` 并按原计划更新 `packaging\update.ps1`；最终 exe/dll/MCP 字节未变。
+   - `TodoSuper-<版本>-Setup.zip`：每用户安装器包（解压后 `Install.cmd`，默认装到 `%LOCALAPPDATA%\Programs\TodoSuper`），**不是**更新器资产。当前 5,631,945 bytes，SHA-256 `66595e477aefdab18b8a33648e22772a04e84994e213c09d5c77d4076e286e9d`。
    - `TodoSuper-utools-plugin-<版本>.zip`：uTools 插件**源码包**（含 headless 后端，供官方开发者工具导入），不是 `.upxs`。当前 2,356,379 bytes，SHA-256 `5839b5169889a19b974593443892a99f98e0f0640230101ce373ba3ef6159c75`。
    - `TodoSuper-0.1.0.upxs`：**旧官方构建，禁止当最新版分发**。它由 uTools 官方开发者工具在 2026-12-23 18:26 生成（2,397,324 字节），不包含之后的展示改造、提醒修复与本轮调整；`package.ps1` 不生成也不会刷新 `.upxs`。不得把它改名/伪装成最新包，不得把源码 zip 改后缀冒充官方包。只有在用户明确恢复 uTools 工作并授权官方 GUI/账号操作时，才按 `docs/utools-offline-upxs.md` 重新生成并更新记录。
 5. **旧构建目录只累积，不得擅自清**：`package.ps1` 永不删除已存在的普通 payload 目录或旧时间戳目录，因为其中可能有用户正在运行的 exe、`TodoSuperData`、数据库、日志或 WebView2 锁；它只新建带时间戳的干净目录。`dist\TodoSuper-0.1.0-win-x64\` 尤其可能属于用户正在使用的旧环境，`dist` 里已有多个历史目录（如 `-build-20261224-142432`、`-build-20261224-144740`）。删除/覆盖/移动任何旧目录前必须先向用户说明并取得明确确认；不得用通配删除或强杀进程解决锁定。`scripts\test-updater.ps1` 已优先选择不含 `TodoSuperData` 的干净最新构建，避免复制运行中文件。
@@ -110,7 +112,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging\update-shortcu
 
 ```powershell
 cargo test -p todosuper-mcp --offline
-$payload = 'dist\TodoSuper-0.1.0-win-x64-build-20261224-162759'   # 最新干净构建；重新打包后改成本次 publishDir
+$payload = 'dist\TodoSuper-0.1.0-win-x64-build-20261224-171331'   # 最新干净构建；重新打包后改成本次 publishDir
 python scripts\verify-mcp.py --exe "$payload\todosuper-mcp.exe" --report docs\mcp-verification.json
 ```
 
@@ -128,6 +130,7 @@ python scripts\verify-mcp.py --exe "$payload\todosuper-mcp.exe" --report docs\mc
 - **2026-12-24 气泡实测未弹的根因（只读取证）**：用户最新版实际数据在 `dist\TodoSuper-0.1.0-win-x64-build-20261224-144740\TodoSuperData\`，任务“测试桌面通知” `due_time=15:07, remind_before=NULL, reminded=0, status=open`；`due_reminders` SQL 要求 `remind_before IS NOT NULL`，所以它从未进入提醒调度，日志也没有 `reminder:` 行。运行进程同时处于低完整性（IL=0x1000 LOW）且历史日志有 `tray added=false lasterr=5`，这是次要客观因素，不能再说用户正常桌面环境只是“受限会话导致没弹”。旧版 UI 新建弹窗把空提醒输入保存为 `null` 且仍显式发送，覆盖了后端“有日期+时间默认 0”的默认值，这是普通用户也会踩到的交互缺陷。
 - **当前桌面提醒路径**：`apps/desktop/src/notify.rs` 用 WinRT `ToastNotificationManager::CreateToastNotifierWithId("TodoSuper.Desktop")` + `ToastText02` XML；`main()` 启动时调 `SetCurrentProcessExplicitAppUserModelID`。`packaging/shortcut-aumid.ps1` 用 `IPropertyStore` 写/读快捷方式 `PKEY_AppUserModel_ID`；`update-shortcut.ps1` 与 `install.ps1` 创建快捷方式后必须读写校验，`build-installer.ps1` 必须把 helper 打进安装包。没有带该 AUMID 的开始菜单快捷方式时，WinRT Toast 对未打包 Win32 应用会报 `TOAST_DISABLED_FOR_APP` 或 `TOAST_SHOW_FAILED_*`。
 - **2026-12-24 16:27 实测根因补充**：除 UI 空提醒保存为 null 外，快捷方式曾直接指向 `dist` 下的 Low 标签 exe，进程以 Low Integrity 运行（令牌 IL=0x1000），WinRT Toast 报 `0x80073D54`；另 `Setting` 查询偶发 `0x80070490` 不应阻断 `Show`。现 `notify.rs` 对低完整性直接返回稳定码 `TOAST_LOW_INTEGRITY`；`Setting=Enabled/Disabled*` 仍判失败，查询错误则继续调用 `Show` 由其决定。运行副本由 `deploy-runtime.ps1` 复制到 Medium 目录后启动；`Show` 被 Windows 接受且日志 `accepted` 才 ACK。
+- **2026-12-24 16:53 SmartScreen / MotW 边界**：用户反馈从快捷方式启动仍见 Windows 保护提示。只读核查当前 `%LOCALAPPDATA%\Programs\TodoSuper` 的 exe/dll 无 `Zone.Identifier`、Defender 无拦截图、SmartScreen 事件通道未启用，无法证明本次蓝窗的直接触发；本机新构建的 exe/dll 也无 MotW，外层面 zip 可被浏览器打上 MotW。现 `deploy-runtime.ps1` 固定原位安装并从 stage 与目标双清发布文件 MotW；`install.ps1`、`update.ps1` 同样清更新文件 MotW 且只动发布白名单，不动用户数据。仍为未签名 exe（`Get-AuthenticodeSignature` 为 `NotSigned`）；清理 MotW 不等于获得数字签名/信誉，用户需复测实际是否还弹。不自建“免费根证书”欺骗系统；自签名证书仅本机可被指定信任，但他人首次安装仍会警告，不解决对外分发。不要承诺 100% 消除 SmartScreen。
 - **发送、ACK 与有限重试**：`deliver_due_reminders(store, &mut retry, notify)` 的 `notify` 返回 `Result<(), String>`；只调用 `notify::send_toast`，只有 `ToastNotifier.Show` 返回 `Ok` 后才 `mark_reminded`。失败/未接受必须保持 `reminded=0`；`ReminderRetry` 每任务最多 5 次尝试，失败后退避 15/30/60/120 秒，之后在当前进程跳过（`gave_up_until_restart`），数据库仍未提醒，下次启动重新获得预算；成功才清空重试记录。日志摘要为 `reminder: due= attempted= accepted= failed= skipped= errors= ids=`，每个失败另有 `reminder: id= error= attempts= action=retry_in=Ns|gave_up_until_restart`，`error` 含稳定原因码与说明。失败批次只 `ShowMain` 一次（`reminder_fallback_open`），无失败时复位；若 `accepted>0` 且 `TRAY_OK=false` 也显示主窗口兜底。不要回退成先标记再发送、忽略具体错误码或无限每 15 秒重试刷屏。
 - **测试入口与 UI 语义**：设置页“桌面提醒 → 发送测试通知”调用仅桌面端拦截的 `POST /api/notify/test`（需 `x-todo-token`，不进入 todo-core/headless/MCP），返回 `{ok, code, message}` 并把 `notify-test: ok=... code=...` 写日志。失败码包括 `TOAST_LOW_INTEGRITY`、`TOAST_DISABLED_FOR_APP`、`TOAST_DISABLED_FOR_USER`、`TOAST_DISABLED_BY_POLICY`、`TOAST_CREATE_NOTIFIER_FAILED_*`、`TOAST_XML_INVALID`、`TOAST_SHOW_FAILED_0x...` 等。任务弹窗使用“到期提醒”复选框 + 提前分钟数；新任务默认开启（0 分钟），只对同时有 `due` 和 `due_time` 的保存生效，关闭或缺少日期/时间保存为 `null`；分钟数须为 0–10080 整数。旧任务原本 `remind_before=null` 保持关闭，不因打开编辑而自动开启。
 - **取证边界**：单测 `reminder_tests` 覆盖失败退避、成功才 ACK、有限重试后仍 pending、重启后恢复；`notify::tests` 覆盖低完整性阈值、XML 转义/截断/时间文案；隔离真实进程测试通知与到期提醒（Show 接受、日志 accepted=1、DB reminded=1）写入 `docs/reminder-toast-verification.txt`。`docs/reminder-verification.txt` 保留的是旧托盘气泡时代受限会话的失败证据（`Shell_NotifyIcon(ADD)` 返回 ERROR_ACCESS_DENIED(5)、`added=false lasterr=5`），不代表当前 WinRT 路径。WinRT `Show` 返回成功只能说明 Windows 接受请求，不等于肉眼看到横幅；真实目视由用户复测，报告必须把“单测/隔离进程日志显示 Show 接受”和“真实桌面目视送达”分开写。不要恢复旧的 `Shell_NotifyIconW(NIM_MODIFY)` 气泡路径作为桌面提醒主通道。

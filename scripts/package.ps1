@@ -74,11 +74,17 @@ try {
   & (Join-Path $PSScriptRoot "build-installer.ps1") -OutputDir $OutputDir -PayloadDir $publishDir
   if (-not $NoShortcuts) {
     # Shortcuts must not launch the exe straight from a possibly low-integrity
-    # workspace. Stage a clean Medium-labelled runtime under LOCALAPPDATA and
-    # point the shortcuts there.
+    # workspace or a build archive carrying Mark of the Web. Deploy the whitelist
+    # to the fixed per-user install directory, clear Zone.Identifier, and point
+    # both shortcuts at that stable location. Older dist/runtime folders and
+    # the user's %APPDATA%\TodoSuper data are deliberately left untouched.
     $runtimeDir = & (Join-Path $root "packaging\deploy-runtime.ps1") -PayloadDir $publishDir | Select-Object -Last 1
-    if (-not $runtimeDir -or -not (Test-Path -LiteralPath (Join-Path $runtimeDir "todo-super.exe"))) {
-      throw "Runtime staging failed for $publishDir"
+    $expectedRuntime = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA "Programs\TodoSuper"))
+    if (-not $runtimeDir -or -not [string]::Equals([IO.Path]::GetFullPath($runtimeDir), $expectedRuntime, [StringComparison]::OrdinalIgnoreCase)) {
+      throw "Deployment did not target the fixed install directory: $expectedRuntime"
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $runtimeDir "todo-super.exe"))) {
+      throw "Deployment failed for $publishDir"
     }
     & (Join-Path $root "packaging\update-shortcut.ps1") -ExePath (Join-Path $runtimeDir "todo-super.exe")
   }

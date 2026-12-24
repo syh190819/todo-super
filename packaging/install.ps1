@@ -25,9 +25,33 @@ try {
     Start-Sleep -Milliseconds 500
   }
   New-Item -ItemType Directory -Force $InstallDir | Out-Null
-  foreach ($item in @(Get-ChildItem -LiteralPath $src -Force)) {
-    if ($item.Name -in @('install.ps1','Install.cmd')) { continue }
-    Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $InstallDir $item.Name) -Recurse -Force
+  $releaseFiles = @('todo-super.exe','WebView2Loader.dll','todosuper-mcp.exe','update.ps1','version.txt','README.txt','uninstall.ps1','shortcut-aumid.ps1')
+  $installed = New-Object System.Collections.Generic.List[string]
+  foreach ($name in $releaseFiles) {
+    $from = Join-Path $src $name
+    if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { continue }
+    $to = Join-Path $InstallDir $name
+    Copy-Item -LiteralPath $from -Destination $to -Force
+    $installed.Add($to)
+  }
+  foreach ($dirName in @('skills','docs')) {
+    $from = Join-Path $src $dirName
+    if (-not (Test-Path -LiteralPath $from -PathType Container)) { continue }
+    foreach ($file in @(Get-ChildItem -LiteralPath $from -Recurse -File -Force)) {
+      $rel = $file.FullName.Substring($src.TrimEnd('\').Length).TrimStart('\')
+      $to = Join-Path $InstallDir $rel
+      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+      Copy-Item -LiteralPath $file.FullName -Destination $to -Force
+      $installed.Add($to)
+    }
+  }
+  # Installer files may come from a browser-downloaded Setup zip. Never leave
+  # Mark of the Web on executables/libraries in the installed directory.
+  foreach ($file in $installed) {
+    Unblock-File -LiteralPath $file -ErrorAction Stop
+    if (@(Get-Item -LiteralPath $file -Stream * | ForEach-Object { $_.Stream }) -contains 'Zone.Identifier') {
+      throw "Zone.Identifier is still present after installation: $file"
+    }
   }
   Say "Copied TodoSuper $version to $InstallDir"
 
