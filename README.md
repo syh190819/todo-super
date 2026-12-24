@@ -15,7 +15,8 @@
 - **可交互看板与设置**：看板按未完成 / 已完成 / 已取消三列，跨列拖拽走 `complete` / `reopen` / PATCH 语义（重复任务完成后照常生成下一次）；日历额外显示无日期区。设置可指定默认展示形式，并决定是否记住上次选择；关闭记忆时切到别的展示只临时生效，进入任意分类回到默认。
 - 清单（项目）与标签、旧优先级（P0–P4）兼容、到期日 + 时间、提醒、重复规则、预估时长
 - 番茄钟专注计时（含休息、统计），统计页查看完成趋势
-- 桌面外壳：系统托盘、全局快捷键 `Ctrl+Alt+S` 呼出置顶便签悬浮窗、到期气泡提醒
+- 桌面外壳：系统托盘、全局快捷键 `Ctrl+Alt+S` 呼出置顶便签悬浮窗、Windows 原生 Toast 到期提醒
+- **提醒更可靠**：新任务填写截止日期和时间后默认在截止时提醒，弹窗和快捷添加都可设置提前分钟或关闭；设置页可“发送测试通知”，失败会显示原因码并写入 `desktop.log`。发送失败最多退避重试 5 次（15/30/60/120 秒），仍未接受则保持未提醒并在下次启动重试；只有 Windows 接受通知才标记已提醒。请从桌面/开始菜单的 TodoSuper 快捷方式启动：安装器/更新器会写入通知应用身份（`TodoSuper.Desktop`）；本机打包脚本还会把运行副本放到普通 `%LOCALAPPDATA%\Programs\TodoSuper\versions\`，避免直接运行带低完整性标签的工作区 `dist` exe 被 Windows 拒绝通知
 - 主题：浅色 / 深色一键切换，**原生标题栏与窗口边框随主题变色**（Windows 11 DWM caption/border/text 颜色；Win10 沉浸式暗色）
 - 本地 HTTP API（`127.0.0.1` 随机端口）+ SQLite 单文件存储 + 每日自动备份（保留 7 份）
 - 纯单色 SVG 图标（`fill="currentColor"`），无输入法表情符号
@@ -25,7 +26,7 @@
 
 ## 运行
 
-发行版在 `dist/`（不随仓库提交），运行 `scripts\package.ps1` 可重新生成。绿色版解压后双击 `todo-super.exe`；安装版解压 `TodoSuper-0.1.0-Setup.zip` 后运行 `Install.cmd`，详见 [docs/INSTALL.md](docs/INSTALL.md)：
+发行版在 `dist/`（不随仓库提交），运行 `scripts\package.ps1` 可重新生成。正式打包会把干净 payload 复制到 `%LOCALAPPDATA%\Programs\TodoSuper\versions\<build>\` 并把桌面/开始菜单快捷方式指向该运行副本（本机工作区文件带 Low 完整性标签，直接从 `dist` 启动会导致 Windows 拒绝原生 Toast 并把数据回退到程序目录）；请用快捷方式启动，不要直接从 `dist` 运行。安装版解压 `TodoSuper-0.1.0-Setup.zip` 后运行 `Install.cmd`；绿色版解压到普通用户目录后双击 `todo-super.exe`。详见 [docs/INSTALL.md](docs/INSTALL.md)：
 
 - `todo-super.exe` 与 `WebView2Loader.dll` **必须放在同一目录**
 - 依赖系统自带的 Microsoft Edge WebView2 Runtime（Win10/11 一般已预装）
@@ -55,7 +56,7 @@ cargo build --release -p todo-super
 - 当前验证（2026-12-23，uTools 8.0.2 真机）：已在官方开发者工具里创建开发项目（应用 ID `zg19zfyx`）、导入 `apps/utools-plugin/plugin.json` 并开发模式安装。主窗口正常渲染、解析并新增自然语言任务；**修复了图标按钮点击与侧栏底部功能按钮被挤压的问题，实测主题切换、设置弹窗、便签创建/新增/勾选完成、提醒轮询调用 `utools.showNotification` 并 ACK 均正常**。主界面截图 [`docs/utools-plugin-main.png`](docs/utools-plugin-main.png)、深色主题 [`docs/utools-plugin-dark.png`](docs/utools-plugin-dark.png)、置顶便签 [`docs/utools-plugin-sticky.png`](docs/utools-plugin-sticky.png)。
 - 自动化测试 17 项全部通过（`node --test apps/utools-plugin/tests/plugin.test.js`），包括真实启动无窗口后端、11 个工具全链路、提醒失败重试、双轴解析与 UI 回归项。
 - **真实 MCP 工具验收（2026-12-23）**：uTools 8.0.2 内置 MCP Server 实际列出全部 **11 个** `todo_*` 工具，并逐一经真实 MCP `tools/call` 调用成功：新增（自然语言与结构化）、列表/过滤、搜索、读取、更新、完成、重开、统计、清单、删除全部通过且清理了测试任务。证据：[`docs/utools-mcp-verification.md`](docs/utools-mcp-verification.md)、[`docs/utools-mcp-tools-list.json`](docs/utools-mcp-tools-list.json)、[`docs/utools-plugin-mcp-tools.png`](docs/utools-plugin-mcp-tools.png)。
-- **明确未做/未验收**：Windows 原生通知气泡的目视确认、uTools 内置 AI 助手自然语言自动选工具的体验、桌面窗口逐项手工验收（由用户自行测试）。上架提交留给仓库所有者用官方账号完成。
+- **明确未做/未验收**：Windows 原生 Toast 的实际目视到达确认（隔离进程只能确认 Windows `Show` 返回成功，不能代替肉眼看到横幅）、uTools 内置 AI 助手自然语言自动选工具的体验、桌面窗口逐项手工验收（由用户自行测试）。上架提交留给仓库所有者用官方账号完成。
 
 ## 仓库结构
 

@@ -989,7 +989,8 @@
       tags: task ? (task.tags || []).join(', ') : '',
       repeat: task ? (task.repeat || '') : '',
       estimate_min: task ? (task.estimate_min || '') : '',
-      remind_before: task && task.remind_before != null ? String(task.remind_before) : '',
+      remind_on: task ? task.remind_before != null : true,
+      remind_before: task && task.remind_before != null ? String(task.remind_before) : (task ? '' : '0'),
       status: task ? task.status : 'open',
     };
     renderModal(true);
@@ -1033,7 +1034,13 @@
           <div class="field"><label>预计时长（分钟）</label><input type="number" id="m-est" value="${esc(m.estimate_min)}" min="0" /></div>
         </div>
         <div class="row2">
-          <div class="field"><label>提醒（截止前 N 分钟，留空不提醒）</label><input type="number" id="m-remind" value="${esc(m.remind_before)}" min="0" placeholder="例如 15" /></div>
+          <div class="field"><label>到期提醒</label>
+            <div class="prio-row" style="align-items:center;gap:8px;flex-wrap:wrap">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-weight:400"><input type="checkbox" id="m-remind-on" ${m.remind_on ? 'checked' : ''} /> 开启</label>
+              <span>提前</span><input type="number" id="m-remind" value="${esc(m.remind_before)}" min="0" max="10080" step="1" placeholder="0" style="width:84px" /><span>分钟</span>
+            </div>
+            <div class="mcp-note" style="font-size:12px;color:var(--muted)">填写截止日期和时间后生效；0 表示截止时提醒。未填时间则不提醒。</div>
+          </div>
           <div class="field"><label>状态</label><select id="m-status">
             <option value="open" ${m.status === 'open' ? 'selected' : ''}>未完成</option>
             <option value="done" ${m.status === 'done' ? 'selected' : ''}>已完成</option>
@@ -1059,6 +1066,7 @@
       m.repeat = $('#m-repeat').value;
       m.tags = $('#m-tags').value;
       m.estimate_min = $('#m-est').value;
+      m.remind_on = $('#m-remind-on').checked;
       m.remind_before = $('#m-remind').value;
       m.status = $('#m-status').value;
     };
@@ -1091,14 +1099,21 @@
       mm.repeat = $('#m-repeat').value;
       mm.tags = $('#m-tags').value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
       mm.estimate_min = $('#m-est').value ? Number($('#m-est').value) : null;
-      mm.remind_before = $('#m-remind').value === '' ? null : Number($('#m-remind').value);
+      mm.remind_on = $('#m-remind-on').checked;
+      mm.remind_before = $('#m-remind').value.trim();
+      let remindBefore = null;
+      if (mm.remind_on && mm.due && mm.due_time) {
+        const minutes = mm.remind_before === '' ? 0 : Number(mm.remind_before);
+        if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) { toast('提前提醒分钟需为 0–10080 的整数'); return; }
+        remindBefore = minutes;
+      }
       mm.status = $('#m-status').value;
       const body = {
         title: mm.title, notes: mm.notes,
         due: mm.due || null, due_time: mm.due_time || null,
         importance: mm.importance, urgency: mm.urgency, project_id: mm.project_id || null,
         tags: mm.tags, repeat: mm.repeat || null,
-        estimate_min: mm.estimate_min, remind_before: mm.remind_before,
+        estimate_min: mm.estimate_min, remind_before: remindBefore,
         status: mm.status,
       };
       try {
@@ -1163,6 +1178,11 @@
       </div>
       ${window.__DESKTOP__ ? `<div class="field"><label>内置 MCP Server（AI 助手接入）</label><div id="s-mcp-body" class="mcp-card">正在检查 todosuper-mcp…</div></div>` : ''}
       ${window.__DESKTOP__ ? `<div class="field"><label>自动更新</label><div id="s-update-body" class="mcp-card">正在检查新版本…</div></div>` : ''}
+      ${window.__DESKTOP__ ? `<div class="field"><label>桌面提醒</label><div id="s-notify-body" class="mcp-card">
+        <div class="mcp-note">到期提醒由 Windows 原生通知发送。新任务填写截止日期和时间后默认在截止时提醒，提前多久可在任务里修改。</div>
+        <div class="prio-row" style="margin-top:8px"><button class="btn" id="s-notify-test">发送测试通知</button></div>
+        <div class="mcp-note" id="s-notify-result">如果收不到提醒，请先点这里测试；失败时会显示原因码，同时写入 desktop.log。</div>
+      </div></div>` : ''}
       <div class="foot"><span class="sp"></span><button class="btn" id="m-close">关闭</button></div>
     </div></div>`;
     $('#modal-x').onclick = $('#m-close').onclick = () => { root.innerHTML = ''; };
@@ -1213,6 +1233,27 @@
       } catch (err) { toast(`导入失败：${err.message}`); }
     };
     if (window.__DESKTOP__) {
+      const notifyBtn = $('#s-notify-test');
+      if (notifyBtn) notifyBtn.onclick = async () => {
+        const out = $('#s-notify-result');
+        notifyBtn.disabled = true; notifyBtn.textContent = '正在发送…';
+        if (out) { out.textContent = ''; out.style.color = ''; }
+        try {
+          const r = await api('POST', '/api/notify/test', {});
+          if (!$('#s-notify-body')) return;
+          if (r.ok) {
+            if (out) out.textContent = `已提交给 Windows（${r.code}）。如果仍没看到，请检查系统通知设置或“请勿打扰”。`;
+          } else if (out) {
+            out.style.color = 'var(--danger)';
+            out.textContent = `发送失败（${r.code}）：${r.message}`;
+          }
+        } catch (e) {
+          if ($('#s-notify-body') && out) { out.style.color = 'var(--danger)'; out.textContent = `发送失败：${e.message}`; }
+        } finally {
+          const b = $('#s-notify-test');
+          if (b) { b.disabled = false; b.textContent = '发送测试通知'; }
+        }
+      };
       const box = $('#s-mcp-body');
       (async () => {
         try {

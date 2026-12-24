@@ -26,6 +26,7 @@ try {
   Copy-Item -Force (Join-Path $root "packaging\install.ps1") $stage
   Copy-Item -Force (Join-Path $root "packaging\uninstall.ps1") $stage
   Copy-Item -Force (Join-Path $root "packaging\Install.cmd") $stage
+  Copy-Item -Force (Join-Path $root "packaging\shortcut-aumid.ps1") $stage
   $zip = Join-Path $OutputDir "TodoSuper-$version-Setup.zip"
   if (Test-Path $zip) { Remove-Item -Force $zip }
   Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -Force

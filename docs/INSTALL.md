@@ -15,6 +15,8 @@
 
 `dist\` 不进入 git。当前没有 Authenticode 代码签名证书，Windows SmartScreen 可能对陌生来源的 zip/exe 给出提示。
 
+**本机打包的运行副本**：若打包工作区（或其父目录）带 NTFS Low 完整性标签，直接从 `dist` 启动的进程会被 Windows 以低完整性运行，原生 Toast 会被拒绝，数据还会回退到 exe 同目录。因此 `scripts\package.ps1` 正常流程会调用 `packaging\deploy-runtime.ps1` 把干净 payload 复制到 `%LOCALAPPDATA%\Programs\TodoSuper\versions\<build>\`，并把桌面/开始菜单快捷方式指向该副本（同时写入 `TodoSuper.Desktop` AUMID）。`dist` 仍保留作发布归档，但不要把它当日常运行目录；每次重新打包都会生成新的版本副本并更新快捷方式。把绿色 zip 解压到普通用户目录（不是带 Low 标签的工作区）后直接运行同样可以；数据目录规则见第 3 节。
+
 ## 2. 安装（每用户，无需管理员）
 
 1. 解压 `TodoSuper-0.1.0-Setup.zip` 到任意文件夹。

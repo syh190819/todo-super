@@ -12,9 +12,11 @@ $ErrorActionPreference = 'Stop'
 function Say([string]$m) { if (-not $Quiet) { Write-Host $m } }
 try {
   $src = $PSScriptRoot
-  foreach ($need in @('todo-super.exe','WebView2Loader.dll','todosuper-mcp.exe','version.txt','update.ps1','uninstall.ps1')) {
+  foreach ($need in @('todo-super.exe','WebView2Loader.dll','todosuper-mcp.exe','version.txt','update.ps1','uninstall.ps1','shortcut-aumid.ps1')) {
     if (-not (Test-Path (Join-Path $src $need))) { throw "Installer payload is missing $need" }
   }
+  . (Join-Path $src 'shortcut-aumid.ps1')
+  $AppUserModelId = 'TodoSuper.Desktop'
   $version = (Get-Content (Join-Path $src 'version.txt') -Raw).Trim()
   $InstallDir = [IO.Path]::GetFullPath($InstallDir)
   if (-not $NoLaunch) {
@@ -35,6 +37,8 @@ try {
     $targets = @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'TodoSuper.lnk'), (Join-Path ([Environment]::GetFolderPath('Programs')) 'TodoSuper.lnk'))
     foreach ($lnk in $targets) {
       $sc = $ws.CreateShortcut($lnk); $sc.TargetPath = $exe; $sc.WorkingDirectory = $InstallDir; $sc.IconLocation = "$exe,0"; $sc.Description = 'TodoSuper desktop to-do app'; $sc.Save()
+      Set-ShortcutAppUserModelId -Lnk $lnk -AppUserModelId $AppUserModelId
+      if (-not [string]::Equals((Get-ShortcutAppUserModelId -Lnk $lnk), $AppUserModelId, [StringComparison]::Ordinal)) { throw "Shortcut AppUserModelID read-back mismatch: $lnk" }
     }
     Say 'Created Desktop and Start Menu shortcuts'
   }

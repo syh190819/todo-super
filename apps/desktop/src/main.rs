@@ -4,7 +4,7 @@
 //! - the todo-core HTTP API + embedded Web UI (tiny_http, 127.0.0.1 random port)
 //! - the main window (WebView2)
 //! - a floating always-on-top sticky note window (WebView2, transparent)
-//! - a system-tray icon + context menu, global hotkeys and reminder balloons
+//! - a system-tray icon + context menu, global hotkeys and native toast reminders
 //!
 //! The UI itself is the shared `apps/ui` bundle, embedded at compile time and
 //! materialised into `<data_dir>/ui` so the HTTP server can serve it.
@@ -12,9 +12,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::ffi::c_void;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
@@ -36,6 +38,8 @@ use windows_sys::Win32::UI::HiDpi as hidpi;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse as kbm;
 use windows_sys::Win32::UI::Shell as sh;
 use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+
+mod notify;
 
 const UI_INDEX: &str = include_str!("../../ui/index.html");
 const UI_APP: &str = include_str!("../../ui/app.js");
@@ -80,10 +84,13 @@ struct TrayState {
     hicon: wm::HICON,
     hwnd: fnd::HWND,
     tray_visible: bool,
-    /// A balloon failed for the current reminder batch and we already surfaced
-    /// the main window once, so a persistently refusing Shell does not steal
-    /// focus every 15 seconds.
+    /// A notification failed for the current reminder batch and we already
+    /// surfaced the main window once, so a persistently disabled notifier does
+    /// not steal focus every 15 seconds.
     reminder_fallback_open: bool,
+    /// Per-task retry/backoff state, memory-only: `reminded=0` in SQLite keeps
+    /// a failed reminder pending across restarts.
+    reminder_retry: ReminderRetry,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -232,37 +239,84 @@ unsafe fn remove_tray(hwnd: fnd::HWND) {
     sh::Shell_NotifyIconW(sh::NIM_DELETE, &nid);
 }
 
-unsafe fn show_balloon(hwnd: fnd::HWND, title: &str, info: &str) -> bool {
-    let mut nid: sh::NOTIFYICONDATAW = std::mem::zeroed();
-    nid.cbSize = std::mem::size_of::<sh::NOTIFYICONDATAW>() as u32;
-    nid.hWnd = hwnd;
-    nid.uID = 1;
-    nid.uFlags = sh::NIF_INFO;
-    nid.dwInfoFlags = sh::NIIF_INFO;
-    nid.szInfoTitle = fixed_utf16::<64>(info);
-    nid.szInfo = fixed_utf16::<256>(title);
-    // NIM_MODIFY returns FALSE when Explorer refuses the balloon (e.g. the
-    // tray icon vanished during a Shell restart). The caller only marks a task
-    // reminded after this succeeds, so a refused balloon is retried later.
-    sh::Shell_NotifyIconW(sh::NIM_MODIFY, &nid) != 0
+/// Retry budget for a reminder whose toast Windows refused. The first failure
+/// is followed by 15s, 30s, 60s and 120s waits (at most five `Show` calls).
+/// After that the task stays `reminded=0` in SQLite and is skipped for the
+/// rest of this process; a later app start gets a fresh budget. This avoids
+/// hammering Windows / spamming toasts while never dropping the reminder.
+const REMINDER_MAX_ATTEMPTS: u32 = 5;
+const REMINDER_BACKOFF_SECS: [u64; 4] = [15, 30, 60, 120];
+
+#[derive(Debug, Default)]
+struct ReminderRetry {
+    attempts: HashMap<String, u32>,
+    next_try: HashMap<String, Instant>,
+    exhausted: HashSet<String>,
+}
+
+impl ReminderRetry {
+    fn ready(&self, id: &str, now: Instant) -> bool {
+        if self.exhausted.contains(id) {
+            return false;
+        }
+        self.next_try.get(id).map(|at| now >= *at).unwrap_or(true)
+    }
+
+    fn on_accepted(&mut self, id: &str) {
+        self.attempts.remove(id);
+        self.next_try.remove(id);
+        self.exhausted.remove(id);
+    }
+
+    /// Record one failed delivery. Returns `(attempts, retry_in_seconds, exhausted)`.
+    fn on_failure(&mut self, id: &str, now: Instant) -> (u32, Option<u64>, bool) {
+        let attempts = self.attempts.entry(id.to_string()).or_insert(0);
+        *attempts = attempts.saturating_add(1);
+        let attempts = *attempts;
+        if attempts >= REMINDER_MAX_ATTEMPTS {
+            self.next_try.remove(id);
+            self.exhausted.insert(id.to_string());
+            return (attempts, None, true);
+        }
+        let delay = REMINDER_BACKOFF_SECS[((attempts - 1) as usize).min(REMINDER_BACKOFF_SECS.len() - 1)];
+        self.next_try.insert(id.to_string(), now + Duration::from_secs(delay));
+        (attempts, Some(delay), false)
+    }
+}
+
+#[derive(Debug)]
+struct ReminderFailure {
+    id: String,
+    code: String,
+    attempts: u32,
+    retry_in: Option<u64>,
+    exhausted: bool,
 }
 
 #[derive(Debug, Default)]
 struct ReminderReport {
+    /// Rows returned by `due_reminders(0)` (including backed-off / exhausted ones).
     due: usize,
+    /// Attempts actually made in this tick.
+    attempted: usize,
+    /// Toast accepted and `reminded=1` persisted.
     accepted: usize,
+    /// Toast refused in this tick.
     failed: usize,
+    /// Skipped because of retry backoff or an exhausted retry budget.
+    skipped: usize,
+    /// Storage failures (reading due tasks or marking reminded).
     errors: usize,
     delivered_ids: Vec<String>,
+    failures: Vec<ReminderFailure>,
 }
 
 /// Deliver due reminders through `notify`, marking a task reminded only after
-/// the Shell accepted its balloon. `notify == false` and storage errors leave
-/// the task pending so the next timer tick retries instead of silently losing
-/// the reminder.
-fn deliver_due_reminders<F>(store: &Store, mut notify: F) -> ReminderReport
+/// Windows accepted the toast. `Err(reason)` and storage errors leave the task
+/// pending; failed deliveries follow the bounded backoff in `ReminderRetry`.
+fn deliver_due_reminders<F>(store: &Store, retry: &mut ReminderRetry, mut notify: F) -> ReminderReport
 where
-    F: FnMut(&todo_core::Task) -> bool,
+    F: FnMut(&todo_core::Task) -> Result<(), String>,
 {
     let mut report = ReminderReport::default();
     let tasks = match store.due_reminders(0) {
@@ -273,17 +327,44 @@ where
         }
     };
     report.due = tasks.len();
+    let now = Instant::now();
     for t in tasks {
-        if !notify(&t) {
-            report.failed += 1;
+        if !retry.ready(&t.id, now) {
+            report.skipped += 1;
             continue;
         }
-        match store.mark_reminded(&t.id) {
-            Ok(()) => {
-                report.accepted += 1;
-                report.delivered_ids.push(t.id);
+        report.attempted += 1;
+        let failure = match notify(&t) {
+            Ok(()) => match store.mark_reminded(&t.id) {
+                Ok(()) => {
+                    retry.on_accepted(&t.id);
+                    report.accepted += 1;
+                    report.delivered_ids.push(t.id.clone());
+                    None
+                }
+                Err(err) => {
+                    report.errors += 1;
+                    Some(("MARK_REMINDED_FAILED", format!("{err:?}")))
+                }
+            },
+            Err(code) => {
+                report.failed += 1;
+                Some(("NOTIFY_FAILED", code))
             }
-            Err(_) => report.errors += 1,
+        };
+        if let Some((kind, code)) = failure {
+            let (attempts, retry_in, exhausted) = retry.on_failure(&t.id, now);
+            report.failures.push(ReminderFailure {
+                id: t.id.clone(),
+                code: if kind == "MARK_REMINDED_FAILED" {
+                    format!("{kind}: {code}")
+                } else {
+                    code
+                },
+                attempts,
+                retry_in,
+                exhausted,
+            });
         }
     }
     report
@@ -473,36 +554,65 @@ unsafe extern "system" fn tray_proc(
                 let sp = wm::GetWindowLongPtrW(hwnd, wm::GWLP_USERDATA) as *mut TrayState;
                 if !sp.is_null() {
                     let st = &mut *sp;
-                    let report = deliver_due_reminders(st.store.as_ref(), |t| {
-                        show_balloon(st.hwnd, &t.title, "待办提醒")
-                    });
-                    if report.due == 0 && report.errors == 0 {
+                    let report = deliver_due_reminders(
+                        st.store.as_ref(),
+                        &mut st.reminder_retry,
+                        |t| {
+                            let body = notify::reminder_body(
+                                t.due.as_deref(),
+                                t.due_time.as_deref(),
+                            );
+                            let result = notify::send_toast(&t.title, &body);
+                            if result.ok {
+                                Ok(())
+                            } else {
+                                Err(result.log_reason())
+                            }
+                        },
+                    );
+                    if report.failed == 0 && report.errors == 0 {
                         st.reminder_fallback_open = false;
                     }
                     if report.accepted > 0 || report.failed > 0 || report.errors > 0 {
                         log_line(
                             &st.log_path,
                             &format!(
-                                "reminder: due={} accepted={} failed={} errors={} ids={}",
+                                "reminder: due={} attempted={} accepted={} failed={} skipped={} errors={} ids={}",
                                 report.due,
+                                report.attempted,
                                 report.accepted,
                                 report.failed,
+                                report.skipped,
                                 report.errors,
                                 report.delivered_ids.join(",")
                             ),
                         );
+                        for failure in &report.failures {
+                            let action = if failure.exhausted {
+                                "gave_up_until_restart".to_string()
+                            } else {
+                                format!("retry_in={}s", failure.retry_in.unwrap_or(0))
+                            };
+                            log_line(
+                                &st.log_path,
+                                &format!(
+                                    "reminder: id={} error={} attempts={} action={}",
+                                    failure.id, failure.code, failure.attempts, action
+                                ),
+                            );
+                        }
                     }
                     if report.accepted > 0 {
                         let _ = st.proxy.send_event(UserEvent::RefreshUi);
-                        // Without a tray balloon, surface the reminder by showing the window.
+                        // Without a tray icon, surface the reminder by showing the window.
                         if !TRAY_OK.load(Ordering::SeqCst) {
                             let _ = st.proxy.send_event(UserEvent::ShowMain { quick_add: false });
                         }
                     }
                     if (report.failed > 0 || report.errors > 0) && !st.reminder_fallback_open {
-                        // Never drop a reminder just because the Shell refused
-                        // the balloon: open the app so the due list is visible,
-                        // and keep the task pending for the next retry.
+                        // Never drop a reminder because Windows refused the toast:
+                        // show the due list once, and keep the task pending for
+                        // the bounded retry schedule (and a fresh budget after restart).
                         st.reminder_fallback_open = true;
                         let _ = st.proxy.send_event(UserEvent::RefreshUi);
                         let _ = st.proxy.send_event(UserEvent::ShowMain { quick_add: false });
@@ -577,6 +687,7 @@ fn tray_thread(
             hwnd: std::ptr::null_mut(),
             tray_visible: false,
             reminder_fallback_open: false,
+            reminder_retry: ReminderRetry::default(),
         });
         let state_ptr = Box::into_raw(state);
         TASKBAR_CREATED.store(
@@ -665,6 +776,15 @@ fn main() {
     };
     let log_path = dir.join("desktop.log");
     log_line(&log_path, "--- TodoSuper desktop starting ---");
+    let aumid_wide = wide(notify::APP_USER_MODEL_ID);
+    let aumid_hr = unsafe { sh::SetCurrentProcessExplicitAppUserModelID(aumid_wide.as_ptr()) };
+    log_line(
+        &log_path,
+        &format!(
+            "notify: aumid={} set_hr=0x{:08X}",
+            notify::APP_USER_MODEL_ID, aumid_hr as u32
+        ),
+    );
     if let Some(primary) = todo_core::paths::primary_data_dir() {
         if primary != dir {
             log_line(
@@ -784,6 +904,10 @@ fn main() {
             let path_only = req.url().split('?').next().unwrap_or("");
             let line = format!("req {} {}", req.method().as_str(), path_only);
             log_line(&log_srv, &line);
+            if path_only == "/api/notify/test" {
+                handle_notify_test(&api_srv, req, &log_srv);
+                continue;
+            }
             let _ = api::handle(&api_srv, req, Some(&ui_dir_srv));
         }
     });
@@ -1104,6 +1228,79 @@ fn main() {
     });
 }
 
+fn respond_notify_json(req: tiny_http::Request, status: u16, body: Value) {
+    let response = tiny_http::Response::from_string(body.to_string())
+        .with_status_code(status)
+        .with_header(
+            tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json; charset=utf-8"[..])
+                .expect("valid header"),
+        )
+        .with_header(
+            tiny_http::Header::from_bytes(&b"Cache-Control"[..], &b"no-store"[..])
+                .expect("valid header"),
+        );
+    let _ = req.respond(response);
+}
+
+/// Desktop-only endpoint used by the "Test notification" button. It is
+/// intercepted before `todo_core::api` so it is not exposed by the headless
+/// server or the stdio/HTTP MCP tools.
+fn handle_notify_test(api: &Api, req: tiny_http::Request, log_path: &Path) {
+    if req.method().as_str() != "POST" {
+        log_line(log_path, "notify-test: rejected method");
+        respond_notify_json(
+            req,
+            405,
+            serde_json::json!({
+                "ok": false,
+                "code": "METHOD_NOT_ALLOWED",
+                "message": "Use POST /api/notify/test"
+            }),
+        );
+        return;
+    }
+    let provided = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("x-todo-token"))
+        .map(|h| h.value.as_str().to_string());
+    let authorized = match api.token.as_deref() {
+        Some(expected) => provided.as_deref() == Some(expected),
+        None => true,
+    };
+    if !authorized {
+        log_line(log_path, "notify-test: unauthorized");
+        respond_notify_json(
+            req,
+            401,
+            serde_json::json!({
+                "ok": false,
+                "code": "UNAUTHORIZED",
+                "message": "Missing or invalid local API token"
+            }),
+        );
+        return;
+    }
+
+    let result = notify::send_test_notification();
+    log_line(
+        log_path,
+        &format!(
+            "notify-test: ok={} code={} message={}",
+            result.ok, result.code, result.message
+        ),
+    );
+    respond_notify_json(
+        req,
+        200,
+        serde_json::json!({
+            "ok": result.ok,
+            "code": result.code,
+            "message": result.message
+        }),
+    );
+}
+
 #[cfg(test)]
 mod embedded_icon_tests {
     use super::*;
@@ -1131,7 +1328,7 @@ mod embedded_icon_tests {
 #[cfg(test)]
 mod reminder_tests {
     use super::*;
-    use chrono::{Duration, Local};
+    use chrono::{Duration as ChronoDuration, Local};
     use todo_core::Task;
 
     fn temp_store() -> (Store, PathBuf) {
@@ -1140,7 +1337,7 @@ mod reminder_tests {
     }
 
     fn task(id: &str, due_in_minutes: i64, remind_before: i64) -> Task {
-        let at = Local::now() + Duration::minutes(due_in_minutes);
+        let at = Local::now() + ChronoDuration::minutes(due_in_minutes);
         Task {
             id: id.into(),
             title: format!("reminder {id}"),
@@ -1165,26 +1362,56 @@ mod reminder_tests {
     }
 
     #[test]
-    fn refused_balloon_is_retried_not_lost() {
+    fn refused_toast_backs_off_then_delivers_without_loss() {
         let (store, path) = temp_store();
         store.create_task(task("t1", 5, 10)).unwrap();
 
+        let mut retry = ReminderRetry::default();
         let mut attempts = 0;
-        let refused = deliver_due_reminders(&store, |t| {
+        let refused = deliver_due_reminders(&store, &mut retry, |t| {
             attempts += 1;
             assert_eq!(t.id, "t1");
-            false
+            Err("TOAST_SHOW_FAILED_0x80004005 (test refusal)".to_string())
         });
         assert_eq!(attempts, 1);
-        assert_eq!((refused.due, refused.accepted, refused.failed), (1, 0, 1));
-        assert!(!store.get_task("t1").unwrap().reminded, "refused balloon must stay pending");
+        assert_eq!(
+            (refused.due, refused.attempted, refused.accepted, refused.failed, refused.skipped),
+            (1, 1, 0, 1, 0)
+        );
+        assert_eq!(refused.failures.len(), 1);
+        assert_eq!(refused.failures[0].code, "TOAST_SHOW_FAILED_0x80004005 (test refusal)");
+        assert_eq!(refused.failures[0].attempts, 1);
+        assert_eq!(refused.failures[0].retry_in, Some(15));
+        assert!(!refused.failures[0].exhausted);
+        assert!(!store.get_task("t1").unwrap().reminded, "refused toast must stay pending");
 
-        let accepted = deliver_due_reminders(&store, |_| true);
-        assert_eq!((accepted.due, accepted.accepted, accepted.failed), (1, 1, 0));
+        // The next timer tick is still inside the 15s backoff: it must not call
+        // Windows again and must not mark the task.
+        let backed_off = deliver_due_reminders(&store, &mut retry, |_| -> Result<(), String> {
+            panic!("task retried before backoff elapsed")
+        });
+        assert_eq!(
+            (backed_off.due, backed_off.attempted, backed_off.accepted, backed_off.failed, backed_off.skipped),
+            (1, 0, 0, 0, 1)
+        );
+        assert!(!store.get_task("t1").unwrap().reminded);
+
+        // Simulate the backoff elapsing.
+        retry.next_try.insert("t1".into(), Instant::now() - Duration::from_secs(1));
+
+        let accepted = deliver_due_reminders(&store, &mut retry, |_| Ok(()));
+        assert_eq!(
+            (accepted.due, accepted.attempted, accepted.accepted, accepted.failed, accepted.skipped),
+            (1, 1, 1, 0, 0)
+        );
         assert_eq!(accepted.delivered_ids, vec!["t1".to_string()]);
         assert!(store.get_task("t1").unwrap().reminded);
+        assert!(retry.attempts.is_empty());
+        assert!(!retry.exhausted.contains("t1"));
 
-        let again = deliver_due_reminders(&store, |_| -> bool { panic!("already reminded task notified twice") });
+        let again = deliver_due_reminders(&store, &mut retry, |_| -> Result<(), String> {
+            panic!("already reminded task notified twice")
+        });
         assert_eq!(again.due, 0);
         drop(store);
         let _ = std::fs::remove_file(path);
@@ -1198,17 +1425,63 @@ mod reminder_tests {
         store.create_task(task("done", 5, 10)).unwrap();
         store.complete_task("done").unwrap();
 
+        let mut retry = ReminderRetry::default();
         let mut seen = Vec::new();
-        let report = deliver_due_reminders(&store, |t| {
+        let report = deliver_due_reminders(&store, &mut retry, |t| {
             assert!(!store.get_task(&t.id).unwrap().reminded, "must not mark before Shell accepts");
             seen.push(t.id.clone());
-            true
+            Ok(())
         });
         assert_eq!(seen, vec!["due".to_string()]);
-        assert_eq!((report.due, report.accepted, report.failed, report.errors), (1, 1, 0, 0));
+        assert_eq!(
+            (report.due, report.attempted, report.accepted, report.failed, report.errors),
+            (1, 1, 1, 0, 0)
+        );
         assert!(store.get_task("due").unwrap().reminded);
         assert!(!store.get_task("future").unwrap().reminded);
         assert!(!store.get_task("done").unwrap().reminded);
+        drop(store);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn repeated_failures_are_bounded_and_remain_pending_for_restart() {
+        let (store, path) = temp_store();
+        store.create_task(task("t1", 5, 10)).unwrap();
+        let mut retry = ReminderRetry::default();
+
+        for attempt in 1..=REMINDER_MAX_ATTEMPTS {
+            retry.next_try.insert("t1".into(), Instant::now() - Duration::from_secs(1));
+            let report = deliver_due_reminders(&store, &mut retry, |_| {
+                Err("TOAST_DISABLED_FOR_USER (test)".to_string())
+            });
+            assert_eq!(report.attempted, 1, "attempt {attempt}");
+            assert_eq!(report.accepted, 0);
+            assert_eq!(report.failed, 1);
+            assert_eq!(report.failures[0].attempts, attempt);
+            assert!(!store.get_task("t1").unwrap().reminded);
+            if attempt == REMINDER_MAX_ATTEMPTS {
+                assert!(report.failures[0].exhausted);
+                assert_eq!(report.failures[0].retry_in, None);
+            } else {
+                assert!(!report.failures[0].exhausted);
+                assert!(report.failures[0].retry_in.is_some());
+            }
+        }
+        assert!(retry.exhausted.contains("t1"));
+
+        // Further ticks in this process skip the task: no toast spam.
+        let skipped = deliver_due_reminders(&store, &mut retry, |_| -> Result<(), String> {
+            panic!("exhausted reminder must not be retried until restart")
+        });
+        assert_eq!((skipped.due, skipped.attempted, skipped.skipped), (1, 0, 1));
+        assert!(!store.get_task("t1").unwrap().reminded);
+
+        // A fresh process starts with a fresh budget; storage kept reminded=0.
+        let mut restarted = ReminderRetry::default();
+        let recovered = deliver_due_reminders(&store, &mut restarted, |_| Ok(()));
+        assert_eq!((recovered.accepted, recovered.failed), (1, 0));
+        assert!(store.get_task("t1").unwrap().reminded);
         drop(store);
         let _ = std::fs::remove_file(path);
     }

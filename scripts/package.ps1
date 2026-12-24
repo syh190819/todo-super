@@ -73,7 +73,14 @@ try {
   & (Join-Path $PSScriptRoot "build-utools-plugin.ps1") -OutputDir $OutputDir
   & (Join-Path $PSScriptRoot "build-installer.ps1") -OutputDir $OutputDir -PayloadDir $publishDir
   if (-not $NoShortcuts) {
-    & (Join-Path $root "packaging\update-shortcut.ps1") -ExePath (Join-Path $publishDir "todo-super.exe")
+    # Shortcuts must not launch the exe straight from a possibly low-integrity
+    # workspace. Stage a clean Medium-labelled runtime under LOCALAPPDATA and
+    # point the shortcuts there.
+    $runtimeDir = & (Join-Path $root "packaging\deploy-runtime.ps1") -PayloadDir $publishDir | Select-Object -Last 1
+    if (-not $runtimeDir -or -not (Test-Path -LiteralPath (Join-Path $runtimeDir "todo-super.exe"))) {
+      throw "Runtime staging failed for $publishDir"
+    }
+    & (Join-Path $root "packaging\update-shortcut.ps1") -ExePath (Join-Path $runtimeDir "todo-super.exe")
   }
 } finally {
   Pop-Location

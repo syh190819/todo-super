@@ -1,0 +1,76 @@
+TodoSuper Windows native toast verification
+Date: 2026-12-24 (Asia/Shanghai)
+Scope: final installed runtime copy built at 16:27; isolated temporary data only.
+The real user databases were not modified by this verification.
+
+1. Why launching from the build folder failed
+------------------------------------------------------------
+The workspace directory (D:\Documents\deepseek-harness\default-workspace) carries
+an NTFS Mandatory Label Low Mandatory Level, which child files inherit. A process
+started from dist\todo-super.exe therefore received token integrity level 0x1000
+(Low). WinRT ToastNotificationManager::Show returned 0x80073D54 for that process.
+A PowerShell Medium process calling WinRT directly could Show for the AUMID. A
+copy under %LOCALAPPDATA% inherited a normal Medium label and started at Medium.
+
+This was an OS-integrity failure, separate from the earlier reminder-scheduling
+bug (remind_before=NULL) and the old AUMID/shortcut registration gap.
+
+2. Delivered runtime and shortcuts
+------------------------------------------------------------
+Runtime staged by packaging\deploy-runtime.ps1 to a normal Medium-labelled folder:
+C:\Users\admin\AppData\Local\Programs\TodoSuper\versions\TodoSuper-0.1.0-win-x64-build-20261224-162759\todo-super.exe
+SHA-256: ae549839336a0ba5fed6bf3f9e5ff90e31301acbc99f39d71aeca22ce31df83b
+Desktop and Start Menu TodoSuper.lnk were retargeted to that copy. WScript readback:
+target + working directory both point to the version folder above.
+The shortcut helper writes and reads PKEY_AppUserModel_ID = TodoSuper.Desktop.
+The process sets SetCurrentProcessExplicitAppUserModelID("TodoSuper.Desktop").
+
+3. Positive end-to-end check (real process, isolated data)
+------------------------------------------------------------
+Environment: TODO_SUPER_DATA_DIR = %TEMP%\TodoSuper-medium-e2e-066b0ce4\data
+and a unique test instance ID; started with --hidden; no user data path used.
+The process was Medium integrity; log showed tray added=true lasterr=0.
+POST /api/notify/test returned:
+  {"code":"SHOWN","message":"Windows accepted the notification.","ok":true}
+An isolated task was created with due=2026-12-24, due_time=16:29,
+remind_before=0. At the next poll cycle desktop.log recorded:
+  [16:29:23] reminder: due=1 attempted=1 accepted=1 failed=0 skipped=0 errors=0 ids=567688f0ee9e
+SQLite check after acceptance: status=open, remind_before=0, reminded=1.
+This proves Windows Show accepted the toast and the app acknowledged it only
+after acceptance. It is NOT visual confirmation that a notification banner was
+seen by a human. That final visual check remains a user test.
+
+4. Default single-instance launch after cleanup
+------------------------------------------------------------
+Two old TodoSuper instances from earlier testing were retired first: PID 28068
+(old low-integrity dist build) closed gracefully; residual PID 11972 (old installed
+build, held Local\TodoSuperDesktop mutex) was stopped. Neither database was edited.
+With no TODO_SUPER_INSTANCE_ID override, the new runtime then started successfully:
+log: notify: aumid=TodoSuper.Desktop set_hr=0x00000000
+log: tray: ... added=true lasterr=0
+POST /api/notify/test on that default-mutex process returned code=SHOWN, ok=true.
+All verification processes were stopped and temporary folders removed.
+
+5. Failure handling and regression coverage
+------------------------------------------------------------
+notify.rs detects Low integrity before scheduling a toast and returns the stable
+code TOAST_LOW_INTEGRITY instead of treating the notification as sent. If Windows
+rejects a real notification, ReminderRetry performs at most 5 attempts with
+15/30/60/120 second backoff and keeps reminded=0; a restart resets the budget.
+Setting query errors such as 0x80070490 no longer prevent calling Show, while an
+explicitly disabled Setting still returns a specific error. Only Show Ok leads
+to mark_reminded. The Settings test button reports ok/code/message and logs it.
+
+Final automated runs (2026-12-24):
+- cargo test --workspace --offline: 37 passed, 0 failed.
+  Includes notify low-integrity threshold/XML tests and reminder retry/ACK tests.
+- node --check apps\ui\app.js: exit 0.
+- node --test ... reminders.test.js ...: 33 passed, 0 failed.
+- scripts\test-updater.ps1: 26 assertions passed.
+- scripts\test-shortcut.ps1: 15 assertions passed (includes AUMID read-back).
+- verify-mcp.py against final payload: stdio 43 + HTTP 14 assertions passed.
+
+User visual check: double-click the Desktop or Start Menu TodoSuper shortcut,
+open Settings -> desktop reminder -> send test notification. If no banner is
+visible, check the ok/code/message shown there and the latest notify/reminder
+lines in the active data directory's desktop.log.

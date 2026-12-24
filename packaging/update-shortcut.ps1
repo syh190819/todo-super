@@ -7,6 +7,8 @@ param(
 # Create or retarget only TodoSuper's own Desktop / Start Menu shortcuts.
 # This script never starts, stops or restarts any process.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'shortcut-aumid.ps1')
+$AppUserModelId = 'TodoSuper.Desktop'
 $exe = [IO.Path]::GetFullPath($ExePath)
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Executable not found: $exe" }
 $workDir = Split-Path -Parent $exe
@@ -25,11 +27,14 @@ foreach ($dir in @($DesktopDir, $ProgramsDir)) {
   $sc.Arguments = ''
   $sc.WindowStyle = 1
   $sc.Save()
+  Set-ShortcutAppUserModelId -Lnk $lnk -AppUserModelId $AppUserModelId
   $rb = $ws.CreateShortcut($lnk)
   if (-not [string]::Equals($rb.TargetPath, $exe, [StringComparison]::OrdinalIgnoreCase)) { throw "Shortcut target read-back mismatch: $lnk" }
   if (-not [string]::Equals($rb.WorkingDirectory.TrimEnd('\'), $workDir.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { throw "Shortcut working-directory read-back mismatch: $lnk" }
   if (-not $rb.IconLocation.StartsWith("$exe,", [StringComparison]::OrdinalIgnoreCase)) { throw "Shortcut icon read-back mismatch: $lnk" }
+  $rbAumid = Get-ShortcutAppUserModelId -Lnk $lnk
+  if (-not [string]::Equals($rbAumid, $AppUserModelId, [StringComparison]::Ordinal)) { throw "Shortcut AppUserModelID read-back mismatch: $lnk (got '$rbAumid')" }
   $links += $lnk
-  if (-not $Quiet) { Write-Host "Shortcut ready: $lnk -> $exe" }
+  if (-not $Quiet) { Write-Host "Shortcut ready: $lnk -> $exe (AppUserModelID=$rbAumid)" }
 }
-if (-not $Quiet) { Write-Host ("Target: {0}; working dir: {1}; icon: {2},0" -f $exe, $workDir, $exe) }
+if (-not $Quiet) { Write-Host ("Target: {0}; working dir: {1}; icon: {2},0; AppUserModelID: {3}" -f $exe, $workDir, $exe, $AppUserModelId) }

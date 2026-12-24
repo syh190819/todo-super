@@ -2352,6 +2352,7 @@ dependencies = [
  "tiny_http",
  "todo-core",
  "uuid",
+ "windows 0.61.3",
  "windows-sys 0.61.2",
  "wry",
 ]

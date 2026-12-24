@@ -1,6 +1,7 @@
 # Isolated regression for packaging\update-shortcut.ps1. Uses temp folders and stub binaries only.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'packaging\shortcut-aumid.ps1')
 $testRoot = Join-Path $root '.tmp\shortcut-tests'
 if (Test-Path -LiteralPath $testRoot) { Remove-Item -Recurse -Force -LiteralPath $testRoot }
 $desktop = Join-Path $testRoot 'Desktop'
@@ -38,12 +39,14 @@ foreach ($dir in @($desktop, $programs)) {
   Check ([string]::Equals($rb.TargetPath, $newExe, [StringComparison]::OrdinalIgnoreCase)) "target points to new exe in $([IO.Path]::GetFileName($dir))"
   Check ([string]::Equals($rb.WorkingDirectory, $newDir, [StringComparison]::OrdinalIgnoreCase)) "working directory set in $([IO.Path]::GetFileName($dir))"
   Check ($rb.IconLocation.StartsWith("$newExe,", [StringComparison]::OrdinalIgnoreCase)) "icon comes from new exe in $([IO.Path]::GetFileName($dir))"
+  Check ((Get-ShortcutAppUserModelId -Lnk (Join-Path $dir 'TodoSuper.lnk')) -eq 'TodoSuper.Desktop') "AppUserModelID set in $([IO.Path]::GetFileName($dir))"
 }
 Check ((Get-FileHash -Algorithm SHA256 -LiteralPath $other).Hash -eq $before) 'unrelated shortcut/file untouched'
 $code = Invoke-Updater $oldExe
 Check ($code -eq 0) 'update existing shortcut exits 0'
 $rb = $ws.CreateShortcut((Join-Path $desktop 'TodoSuper.lnk'))
 Check ([string]::Equals($rb.TargetPath, $oldExe, [StringComparison]::OrdinalIgnoreCase)) 'existing shortcut retargeted'
+Check ((Get-ShortcutAppUserModelId -Lnk (Join-Path $desktop 'TodoSuper.lnk')) -eq 'TodoSuper.Desktop') 'AppUserModelID preserved after retarget'
 $code = Invoke-Updater (Join-Path $testRoot 'missing\todo-super.exe')
 Check ($code -ne 0) 'missing executable rejected'
 $rb = $ws.CreateShortcut((Join-Path $desktop 'TodoSuper.lnk'))
