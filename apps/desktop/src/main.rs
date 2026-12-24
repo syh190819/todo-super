@@ -76,9 +76,14 @@ struct TrayState {
     proxy: EventLoopProxy<UserEvent>,
     store: Arc<Store>,
     exe: PathBuf,
+    log_path: PathBuf,
     hicon: wm::HICON,
     hwnd: fnd::HWND,
     tray_visible: bool,
+    /// A balloon failed for the current reminder batch and we already surfaced
+    /// the main window once, so a persistently refusing Shell does not steal
+    /// focus every 15 seconds.
+    reminder_fallback_open: bool,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -227,7 +232,7 @@ unsafe fn remove_tray(hwnd: fnd::HWND) {
     sh::Shell_NotifyIconW(sh::NIM_DELETE, &nid);
 }
 
-unsafe fn show_balloon(hwnd: fnd::HWND, title: &str, info: &str) {
+unsafe fn show_balloon(hwnd: fnd::HWND, title: &str, info: &str) -> bool {
     let mut nid: sh::NOTIFYICONDATAW = std::mem::zeroed();
     nid.cbSize = std::mem::size_of::<sh::NOTIFYICONDATAW>() as u32;
     nid.hWnd = hwnd;
@@ -236,7 +241,52 @@ unsafe fn show_balloon(hwnd: fnd::HWND, title: &str, info: &str) {
     nid.dwInfoFlags = sh::NIIF_INFO;
     nid.szInfoTitle = fixed_utf16::<64>(info);
     nid.szInfo = fixed_utf16::<256>(title);
-    sh::Shell_NotifyIconW(sh::NIM_MODIFY, &nid);
+    // NIM_MODIFY returns FALSE when Explorer refuses the balloon (e.g. the
+    // tray icon vanished during a Shell restart). The caller only marks a task
+    // reminded after this succeeds, so a refused balloon is retried later.
+    sh::Shell_NotifyIconW(sh::NIM_MODIFY, &nid) != 0
+}
+
+#[derive(Debug, Default)]
+struct ReminderReport {
+    due: usize,
+    accepted: usize,
+    failed: usize,
+    errors: usize,
+    delivered_ids: Vec<String>,
+}
+
+/// Deliver due reminders through `notify`, marking a task reminded only after
+/// the Shell accepted its balloon. `notify == false` and storage errors leave
+/// the task pending so the next timer tick retries instead of silently losing
+/// the reminder.
+fn deliver_due_reminders<F>(store: &Store, mut notify: F) -> ReminderReport
+where
+    F: FnMut(&todo_core::Task) -> bool,
+{
+    let mut report = ReminderReport::default();
+    let tasks = match store.due_reminders(0) {
+        Ok(tasks) => tasks,
+        Err(_) => {
+            report.errors += 1;
+            return report;
+        }
+    };
+    report.due = tasks.len();
+    for t in tasks {
+        if !notify(&t) {
+            report.failed += 1;
+            continue;
+        }
+        match store.mark_reminded(&t.id) {
+            Ok(()) => {
+                report.accepted += 1;
+                report.delivered_ids.push(t.id);
+            }
+            Err(_) => report.errors += 1,
+        }
+    }
+    report
 }
 
 fn autostart_enabled() -> bool {
@@ -420,21 +470,42 @@ unsafe extern "system" fn tray_proc(
                     }
                 }
             } else if wparam == TRAY_TIMER_ID {
-                let sp = wm::GetWindowLongPtrW(hwnd, wm::GWLP_USERDATA) as *const TrayState;
+                let sp = wm::GetWindowLongPtrW(hwnd, wm::GWLP_USERDATA) as *mut TrayState;
                 if !sp.is_null() {
-                    let st = &*sp;
-                    if let Ok(tasks) = st.store.due_reminders(0) {
-                        for t in &tasks {
-                            let _ = st.store.mark_reminded(&t.id);
-                            show_balloon(st.hwnd, &t.title, "待办提醒");
+                    let st = &mut *sp;
+                    let report = deliver_due_reminders(st.store.as_ref(), |t| {
+                        show_balloon(st.hwnd, &t.title, "待办提醒")
+                    });
+                    if report.due == 0 && report.errors == 0 {
+                        st.reminder_fallback_open = false;
+                    }
+                    if report.accepted > 0 || report.failed > 0 || report.errors > 0 {
+                        log_line(
+                            &st.log_path,
+                            &format!(
+                                "reminder: due={} accepted={} failed={} errors={} ids={}",
+                                report.due,
+                                report.accepted,
+                                report.failed,
+                                report.errors,
+                                report.delivered_ids.join(",")
+                            ),
+                        );
+                    }
+                    if report.accepted > 0 {
+                        let _ = st.proxy.send_event(UserEvent::RefreshUi);
+                        // Without a tray balloon, surface the reminder by showing the window.
+                        if !TRAY_OK.load(Ordering::SeqCst) {
+                            let _ = st.proxy.send_event(UserEvent::ShowMain { quick_add: false });
                         }
-                        if !tasks.is_empty() {
-                            let _ = st.proxy.send_event(UserEvent::RefreshUi);
-                            if !TRAY_OK.load(Ordering::SeqCst) {
-                                // Without a tray balloon, surface the reminder by showing the window.
-                                let _ = st.proxy.send_event(UserEvent::ShowMain { quick_add: false });
-                            }
-                        }
+                    }
+                    if (report.failed > 0 || report.errors > 0) && !st.reminder_fallback_open {
+                        // Never drop a reminder just because the Shell refused
+                        // the balloon: open the app so the due list is visible,
+                        // and keep the task pending for the next retry.
+                        st.reminder_fallback_open = true;
+                        let _ = st.proxy.send_event(UserEvent::RefreshUi);
+                        let _ = st.proxy.send_event(UserEvent::ShowMain { quick_add: false });
                     }
                 }
             }
@@ -501,9 +572,11 @@ fn tray_thread(
             proxy,
             store,
             exe,
+            log_path: log_path.clone(),
             hicon,
             hwnd: std::ptr::null_mut(),
             tray_visible: false,
+            reminder_fallback_open: false,
         });
         let state_ptr = Box::into_raw(state);
         TASKBAR_CREATED.store(
@@ -1052,5 +1125,91 @@ mod embedded_icon_tests {
             assert!(!h.is_null(), "embedded default icon failed to load");
             wm::DestroyIcon(h);
         }
+    }
+}
+
+#[cfg(test)]
+mod reminder_tests {
+    use super::*;
+    use chrono::{Duration, Local};
+    use todo_core::Task;
+
+    fn temp_store() -> (Store, PathBuf) {
+        let path = std::env::temp_dir().join(format!("todosuper-reminder-{}.db", uuid::Uuid::new_v4()));
+        (Store::open(&path).expect("open temp store"), path)
+    }
+
+    fn task(id: &str, due_in_minutes: i64, remind_before: i64) -> Task {
+        let at = Local::now() + Duration::minutes(due_in_minutes);
+        Task {
+            id: id.into(),
+            title: format!("reminder {id}"),
+            notes: String::new(),
+            due: Some(at.format("%Y-%m-%d").to_string()),
+            due_time: Some(at.format("%H:%M").to_string()),
+            priority: 0,
+            importance: 0,
+            urgency: 0,
+            status: "open".into(),
+            project_id: None,
+            tags: Vec::new(),
+            repeat: None,
+            estimate_min: None,
+            order_key: 0.0,
+            created_at: String::new(),
+            updated_at: String::new(),
+            completed_at: None,
+            remind_before: Some(remind_before),
+            reminded: false,
+        }
+    }
+
+    #[test]
+    fn refused_balloon_is_retried_not_lost() {
+        let (store, path) = temp_store();
+        store.create_task(task("t1", 5, 10)).unwrap();
+
+        let mut attempts = 0;
+        let refused = deliver_due_reminders(&store, |t| {
+            attempts += 1;
+            assert_eq!(t.id, "t1");
+            false
+        });
+        assert_eq!(attempts, 1);
+        assert_eq!((refused.due, refused.accepted, refused.failed), (1, 0, 1));
+        assert!(!store.get_task("t1").unwrap().reminded, "refused balloon must stay pending");
+
+        let accepted = deliver_due_reminders(&store, |_| true);
+        assert_eq!((accepted.due, accepted.accepted, accepted.failed), (1, 1, 0));
+        assert_eq!(accepted.delivered_ids, vec!["t1".to_string()]);
+        assert!(store.get_task("t1").unwrap().reminded);
+
+        let again = deliver_due_reminders(&store, |_| -> bool { panic!("already reminded task notified twice") });
+        assert_eq!(again.due, 0);
+        drop(store);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn only_due_open_tasks_notify_and_mark_after_acceptance() {
+        let (store, path) = temp_store();
+        store.create_task(task("due", 5, 10)).unwrap();
+        store.create_task(task("future", 60, 0)).unwrap();
+        store.create_task(task("done", 5, 10)).unwrap();
+        store.complete_task("done").unwrap();
+
+        let mut seen = Vec::new();
+        let report = deliver_due_reminders(&store, |t| {
+            assert!(!store.get_task(&t.id).unwrap().reminded, "must not mark before Shell accepts");
+            seen.push(t.id.clone());
+            true
+        });
+        assert_eq!(seen, vec!["due".to_string()]);
+        assert_eq!((report.due, report.accepted, report.failed, report.errors), (1, 1, 0, 0));
+        assert!(store.get_task("due").unwrap().reminded);
+        assert!(!store.get_task("future").unwrap().reminded);
+        assert!(!store.get_task("done").unwrap().reminded);
+        drop(store);
+        let _ = std::fs::remove_file(path);
     }
 }

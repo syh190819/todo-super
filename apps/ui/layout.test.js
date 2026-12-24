@@ -131,7 +131,7 @@ test('shared UI wires categories to layouts and embeds the new script everywhere
   for (const needle of ["data-layout=", 'default_layout', 'remember_layout', 'last_layout', 'data-quad-zone', 'data-status-col', 'data-drag-kind', 'ondrop', 'ondragover']) {
     assert.ok(app.includes(needle), `app.js missing ${needle}`);
   }
-  for (const cls of ['.layout-bar', '.layout-btn.active', '.board-col.drag-over', '.quad.drag-over', '.calendar-undated', '.btn.icon.active']) {
+  for (const cls of ['.layout-bar', '.layout-btn.active', '.board-col.drag-over', '.quad.drag-over', '.calendar-undated', '.btn.util-btn.active']) {
     assert.ok(css.includes(cls), `style.css missing ${cls}`);
   }
   for (const rel of ['apps/desktop/src/main.rs', 'apps/headless/src/main.rs']) {

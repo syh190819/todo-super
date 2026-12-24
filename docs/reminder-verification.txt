@@ -1,0 +1,58 @@
+TodoSuper reminder delivery — verification record (2026-12-24)
+
+What changed
+------------
+apps/desktop/src/main.rs now:
+  * returns the real Shell_NotifyIconW(NIM_MODIFY, NIF_INFO) result from show_balloon;
+  * delivers due reminders through deliver_due_reminders(), which calls
+    store.mark_reminded(&task.id) ONLY after the Shell accepted the balloon;
+  * logs every non-empty cycle as
+    "reminder: due=… accepted=… failed=… errors=… ids=…";
+  * keeps a refused/failed reminder pending (reminded=0) and retries on the next
+    15 s timer tick instead of silently losing it;
+  * raises the main window at most once per failing batch as a fallback, and
+    skips duplicate focus stealing while the batch keeps failing.
+
+Automated tests (cargo test -p todo-super --offline)
+----------------------------------------------------
+test embedded_icon_tests::every_embedded_icon_frame_loads ... ok
+test reminder_tests::only_due_open_tasks_notify_and_mark_after_acceptance ... ok
+test reminder_tests::refused_balloon_is_retried_not_lost ... ok
+test result: ok. 3 passed; 0 failed
+
+The reminder tests assert: only open tasks whose reminder time is due are sent;
+the task is still reminded=false at the instant the notifier runs; a refused
+balloon leaves reminded=false and is offered again on the next call; an accepted
+balloon marks reminded=true exactly once; already-reminded/complete/future tasks
+are not sent.
+
+Real process invocation in this sandbox
+---------------------------------------
+Release binary: target\release\todo-super.exe (built with the new reminder code).
+Isolated data dir: .tmp\reminder-verify (real TODO_SUPER_DATA_DIR, unique
+TODO_SUPER_INSTANCE_ID). One open task with due=now and remind_before=0 was
+created through target\release\todosuper-mcp.exe. The desktop was launched hidden
+from a separately scheduled interactive command. Its own desktop.log contained:
+
+  [14:39:59] --- TodoSuper desktop starting ---
+  [14:40:00] tray: hwnd=0x571148 hicon=0x3730fbe source=embedded size=16 added=false lasterr=5
+  [14:40:15] reminder: due=1 accepted=0 failed=1 errors=0 ids=
+
+After the cycle the SQLite row was still:
+  id=a26b4c7be436, title="真实提醒验收", reminded=0, status=open
+
+So the real Shell_NotifyIconW call was made and refused (ERROR_ACCESS_DENIED when
+registering the tray icon in this session). The new code logged failed=1 and
+left the reminder pending; the previous implementation marked it reminded before
+calling Shell and would have lost it. The test process was terminated and the
+temporary scheduled task removed.
+
+Limit of this check
+-------------------
+This harness session could not obtain a successful tray registration
+(Shell_NotifyIconW ADD returned FALSE, lasterr=5), so the positive branch of the
+real OS call (tray accepted=true) was not observed here. It is covered by the
+unit test above (notifier returns true -> mark reminded once, a second delivery
+cycle offers nothing). Windows notification bubbles are also an explicit user
+excluded item from visual confirmation, so no visual check was performed or
+claimed.

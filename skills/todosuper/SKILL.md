@@ -5,7 +5,7 @@ description: 通过本机 MCP 服务管理 TodoSuper 待办清单、任务与专
 
 # TodoSuper 待办助手
 
-你通过 `todosuper-mcp` 提供的 11 个工具操作用户本机的 TodoSuper 数据库。桌面版与 uTools 插件看到的是同一份数据（默认 `%APPDATA%\TodoSuper\todos.db`；启动参数 `--data-dir` 可覆盖，环境变量 `TODO_SUPER_DATA_DIR` 也可指定）。
+你通过 `todosuper-mcp` 提供的 11 个工具操作用户本机的 TodoSuper 数据库。桌面版与 uTools 插件看到的是同一份数据（首选 `%APPDATA%\TodoSuper\todos.db`；若该目录不可写会按 `%LOCALAPPDATA%\TodoSuper` → 程序同目录 `TodoSuperData` → 系统临时目录 `TodoSuperData` 回退；`--data-dir` 或环境变量 `TODO_SUPER_DATA_DIR` 可显式固定目录）。
 
 ## 何时使用
 
@@ -21,9 +21,9 @@ description: 通过本机 MCP 服务管理 TodoSuper 待办清单、任务与专
 | `todo_list` | 列任务，默认只列未完成 | `status` open/done/cancelled/all、`project_id`、`tag`、`due_on`、`due_before`、`query`、`overdue`、`limit`(默认100,1–500)、`offset` |
 | `todo_search` | 按关键词搜标题+备注，默认全状态 | `query` 必填、`status`、`limit`(默认30,1–200) |
 | `todo_get` | 读取单个任务完整值 | `id` |
-| `todo_create` | 结构化新建 | `title` 必填；`due` `YYYY-MM-DD`；`due_time` `HH:MM` 必须配合 `due`；`priority` 0–4；`project_id`；`tags`；`repeat`；`estimate_min`；`remind_before` |
+| `todo_create` | 结构化新建 | `title` 必填；`due` `YYYY-MM-DD`；`due_time` `HH:MM` 必须配合 `due`；`importance`/`urgency` 各自 0–4（旧 `priority` 兼容）；`project_id`；`tags`；`repeat`；`estimate_min`；`remind_before` |
 | `todo_add` | 一句自然语言快速添加，能识别清单并自动建新清单 | `raw` |
-| `todo_update` | 局部修改；除 `id` 外至少一个字段 | 可空字段传 `null` 清空：`due`、`due_time`、`project_id`、`repeat`、`estimate_min`、`remind_before`、`tags`、`notes`；`priority`/`status` 不可 null |
+| `todo_update` | 局部修改；除 `id` 外至少一个字段 | `importance`/`urgency` 可只改一条（旧 `priority` 兼容）；可空字段传 `null` 清空：`due`、`due_time`、`project_id`、`repeat`、`estimate_min`、`remind_before`、`tags`、`notes`；`importance`/`urgency`/`priority`/`status` 不可 null |
 | `todo_complete` | 标记完成；重复任务自动生成下一期 | `id` |
 | `todo_reopen` | 已完成/已取消 → 重新打开 | `id` |
 | `todo_delete` | 永久删除，不可恢复 | `id` |

@@ -5,7 +5,16 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $DistDir) { $DistDir = Join-Path $root 'dist' }
 $toml = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'apps\desktop\Cargo.toml')
 $curVer = [regex]::Match($toml, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
-$payload = Join-Path $DistDir "TodoSuper-$curVer-win-x64"
+# package.ps1 leaves an existing payload (and its live TodoSuperData) alone and
+# publishes clean builds beside it. Prefer a clean build over a directory the
+# user may already be running, otherwise copying the fixture can fail on locked
+# WebView2 files.
+$payloadCandidates = @(Get-ChildItem -LiteralPath $DistDir -Directory -ErrorAction SilentlyContinue |
+  Where-Object {
+    ($_.Name -eq "TodoSuper-$curVer-win-x64" -or $_.Name -like "TodoSuper-$curVer-win-x64-build-*") -and
+    (Test-Path -LiteralPath (Join-Path $_.FullName 'todo-super.exe'))
+  } | Sort-Object @{ Expression = { Test-Path -LiteralPath (Join-Path $_.FullName 'TodoSuperData') } }, @{ Expression = 'LastWriteTime'; Descending = $true })
+$payload = if ($payloadCandidates.Count -gt 0) { $payloadCandidates[0].FullName } else { Join-Path $DistDir "TodoSuper-$curVer-win-x64" }
 if (-not (Test-Path (Join-Path $payload 'todo-super.exe'))) { throw "Missing desktop payload: $payload. Run scripts/package.ps1 first." }
 $updater = Join-Path $root 'packaging\update.ps1'
 $work = Join-Path $root '.tmp\updater-tests'

@@ -221,13 +221,15 @@ test('runtime: start, tools, reminders, shutdown against the real server', async
 
   let repeatId;
   await t.test('repeat task: complete spawns the next occurrence; reopen works', async () => {
-    const created = await tool('todo_create', { title: '每日站会', due: '2026-12-23', due_time: '09:00', repeat: 'daily' });
+    // A fixed future due date keeps this assertion independent of the day the
+    // suite runs; overdue catch-up is covered by core recurrence tests.
+    const created = await tool('todo_create', { title: '每日站会', due: '2099-01-01', due_time: '09:00', repeat: 'daily' });
     repeatId = created.task.id;
     const done = await tool('todo_complete', { id: repeatId });
     assert.equal(done.completed.status, 'done');
     assert.ok(done.completed.completed_at);
     assert.ok(done.spawned && done.spawned.id !== repeatId);
-    assert.equal(done.spawned.due, '2026-12-24');
+    assert.equal(done.spawned.due, '2099-01-02');
     assert.equal(done.spawned.status, 'open');
     const stats = await tool('todo_stats', {});
     assert.equal(typeof stats, 'object');

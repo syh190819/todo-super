@@ -5,7 +5,8 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Cargo C:\path\to\cargo.exe
 param(
   [string]$Cargo = "cargo",
-  [string]$OutputDir = ""
+  [string]$OutputDir = "",
+  [switch]$NoShortcuts
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,27 +27,54 @@ try {
   $version = if ($m.Success) { $m.Groups[1].Value } else { "0.1.0" }
   $name = "TodoSuper-$version-win-x64"
   if (-not (Test-Path $OutputDir)) { New-Item -ItemType Directory -Force $OutputDir | Out-Null }
-  $desktopDir = Join-Path $OutputDir $name
-  if (Test-Path $desktopDir) { Remove-Item -Recurse -Force $desktopDir }
-  New-Item -ItemType Directory -Force $desktopDir | Out-Null
+  # Never delete an existing payload directory: it may contain TodoSuperData and
+  # a todo-super.exe still running from it. Publish into the plain name only when
+  # it does not exist; otherwise use a fresh timestamped sibling. Runtime data
+  # directories are never copied into packages.
+  $plainDir = Join-Path $OutputDir $name
+  $publishDir = $plainDir
+  if (Test-Path -LiteralPath $plainDir) {
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $base = "$name-build-$stamp"
+    $publishDir = Join-Path $OutputDir $base
+    $n = 2
+    while (Test-Path -LiteralPath $publishDir) {
+      $publishDir = Join-Path $OutputDir ("$base-$n")
+      $n++
+    }
+  }
 
-  Copy-Item -Force (Join-Path $root "target\release\todo-super.exe") $desktopDir
-  Copy-Item -Force (Join-Path $root "target\release\WebView2Loader.dll") $desktopDir
-  Copy-Item -Force (Join-Path $root "target\release\todosuper-mcp.exe") $desktopDir
-  Copy-Item -Force (Join-Path $root "packaging\update.ps1") (Join-Path $desktopDir "update.ps1")
-  Set-Content -Path (Join-Path $desktopDir "version.txt") -Value $version -Encoding ASCII
-  New-Item -ItemType Directory -Force (Join-Path $desktopDir "skills\todosuper"), (Join-Path $desktopDir "docs") | Out-Null
-  Copy-Item -Force (Join-Path $root "skills\todosuper\SKILL.md") (Join-Path $desktopDir "skills\todosuper\SKILL.md")
-  Copy-Item -Force (Join-Path $root "docs\MCP.md") (Join-Path $desktopDir "docs\MCP.md")
-  Copy-Item -Force (Join-Path $root "packaging\desktop-readme.txt") (Join-Path $desktopDir "README.txt")
+  $stageRoot = Join-Path $OutputDir ("_TodoSuper-stage-" + [Guid]::NewGuid().ToString("N"))
+  $desktopDir = Join-Path $stageRoot $name
+  try {
+    New-Item -ItemType Directory -Force $desktopDir | Out-Null
+    Copy-Item -Force (Join-Path $root "target\release\todo-super.exe") $desktopDir
+    Copy-Item -Force (Join-Path $root "target\release\WebView2Loader.dll") $desktopDir
+    Copy-Item -Force (Join-Path $root "target\release\todosuper-mcp.exe") $desktopDir
+    Copy-Item -Force (Join-Path $root "packaging\update.ps1") (Join-Path $desktopDir "update.ps1")
+    Set-Content -Path (Join-Path $desktopDir "version.txt") -Value $version -Encoding ASCII
+    New-Item -ItemType Directory -Force (Join-Path $desktopDir "skills\todosuper"), (Join-Path $desktopDir "docs") | Out-Null
+    Copy-Item -Force (Join-Path $root "skills\todosuper\SKILL.md") (Join-Path $desktopDir "skills\todosuper\SKILL.md")
+    Copy-Item -Force (Join-Path $root "docs\MCP.md") (Join-Path $desktopDir "docs\MCP.md")
+    Copy-Item -Force (Join-Path $root "packaging\desktop-readme.txt") (Join-Path $desktopDir "README.txt")
 
-  $zip = Join-Path $OutputDir "$name.zip"
-  if (Test-Path $zip) { Remove-Item -Force $zip }
-  Compress-Archive -Path $desktopDir -DestinationPath $zip -Force
+    $zip = Join-Path $OutputDir "$name.zip"
+    if (Test-Path -LiteralPath $zip) { Remove-Item -Force -LiteralPath $zip }
+    Compress-Archive -Path $desktopDir -DestinationPath $zip -Force
+    Move-Item -LiteralPath $desktopDir -Destination $publishDir
+  } finally {
+    # The payload was moved out, so the stage root is empty; remove it without recursion.
+    if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Force -ErrorAction SilentlyContinue }
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $publishDir "todo-super.exe"))) { throw "Published payload is missing todo-super.exe: $publishDir" }
   Write-Host "Desktop package: $zip"
+  Write-Host "Published payload: $publishDir"
 
   & (Join-Path $PSScriptRoot "build-utools-plugin.ps1") -OutputDir $OutputDir
-  & (Join-Path $PSScriptRoot "build-installer.ps1") -OutputDir $OutputDir
+  & (Join-Path $PSScriptRoot "build-installer.ps1") -OutputDir $OutputDir -PayloadDir $publishDir
+  if (-not $NoShortcuts) {
+    & (Join-Path $root "packaging\update-shortcut.ps1") -ExePath (Join-Path $publishDir "todo-super.exe")
+  }
 } finally {
   Pop-Location
 }

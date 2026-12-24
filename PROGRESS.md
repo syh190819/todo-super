@@ -1,17 +1,17 @@
 # TodoSuper 开发进度 / 交接记录
 
-更新时间：2026-12-23 19:56（北京时间）。本文件以当前代码、构建产物与测试结果为准，替代此前过时的控制台草稿。
+更新时间：2026-12-24 14:52（北京时间）。本文件以当前代码、构建产物与测试结果为准；较早的轮次记录保留在下方，最新状态以本段和「2026-12-24 收尾修复」为准。
 
 ## 结论先行
 
-TodoSuper 的四个阶段目标（uTools 离线包、独立桌面 MCP+Skill、安装/更新/自启、重要×紧急双轴）已经实现并做了自动化/隔离验证。**uTools 官方 `.upxs` 已在本机官方开发者工具生成并安装成功；未提交上架。** 真实 GitHub Release 尚不存在，所以「发现新版本 → 实际网络下载 → 自动退出替换重启」的线上整链路还没发生；更新器的校验、替换、拒绝与回滚已用真实打包文件构造的 9.9.9 测试版本完成隔离端到端验证。按用户要求，Windows 通知气泡目视、桌面窗口逐项手测、uTools 内置 AI 自然语言选工具均不做。追加修复了桌面任务栏/托盘图标：PE 内嵌多尺寸图标资源、同时设置 `ICON_SMALL` 与 `ICON_BIG`、托盘改用同一份内嵌资源；绿色包与安装包已重建，详见下方「图标修复」。**19:55 又完成了展示形式架构改造并重建了桌面绿色包、安装包与 uTools 源码包；`dist/TodoSuper-0.1.0.upxs` 仍是 18:26 的官方工具构建（不包含这次展示形式改造），需要在官方开发者工具重新打包后才是新版离线安装包。**
+TodoSuper 的四个阶段目标（uTools 离线包、独立桌面 MCP+Skill、安装/更新/自启、重要×紧急双轴）已实现并做了自动化/隔离验证。2026-12-24 又修复了提醒丢失风险、顶栏工具按钮布局、MCP 文档中的数据目录/双轴说明，并加固了打包与更新测试；最新绿色包、安装包、uTools 源码包已于 14:47 重建，全部自动化套件通过。**`dist/TodoSuper-0.1.0.upxs` 仍是 2026-12-23 18:26 官方开发者工具生成的版本，不含之后的展示改造和提醒修复；本轮未重新操作官方 GUI，因此它是旧的官方构建，而不是把源码 zip 改名的产物。** uTools 官方 `.upxs` 已在本机安装成功；未提交上架。真实 GitHub Release 尚不存在，线上自动更新整链路未发生；更新器的校验、替换、拒绝与回滚已用真实打包文件构造的 9.9.9 测试版本完成隔离端到端验证。按用户要求，Windows 通知气泡目视、桌面窗口逐项手测、uTools 内置 AI 自然语言选工具均不做。此前修复的任务栏/托盘图标、四阶段交付和分类/展示分离改造仍保留。
 
 ## 交付物（dist/ 不入 git，可重建）
 
-- `dist/TodoSuper-0.1.0.upxs`：官方 uTools 8.0.2 开发者工具构建的离线包（2,397,324 bytes，SHA-256 `efc1399987c2e2d5b212c4f95b1166e1e94c0409a2fb0a64604cf3aef6cee0ff`），已在真机「安装」并确认新的 `plugins/unsafe-6ebfd44c86a632de00f04ce2717ac190.asar` 包含 todo-super 插件。证据 `docs/utools-upxs-installed.png`，步骤与上架输入见 `docs/utools-offline-upxs.md`、`docs/utools-upxs-plugin-manifest.json`。
-- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、docs/MCP.md、skills/todosuper/SKILL.md 等；19:55 重建后 5,536,323 bytes，SHA-256 `863cb90c709e82f3d2e9b1187668e0e0542666866487378ed9b6b81211c89bf9`）。包内 `todo-super.exe` 为含展示形式改造的新构建（8,879,318 bytes，SHA-256 `a3d2fe28785a389541b16abd728d78200fb2ff44759e7605de32b926415f195c`）。
-- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`（19:55 重建后 5,538,432 bytes，SHA-256 `17b7a444d46677c49724eb5f94d12d24e1c85c4776355b8b0da2dbf0b1023b4`）。已确认 ZIP 内 `todo-super.exe` 与绿色包同为上述新构建。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
-- `dist/TodoSuper-utools-plugin-0.1.0.zip`：uTools 源码包（19:55 重建后 2,355,130 bytes，SHA-256 `49f2dde80cdeaaa4866b795a910ab1058e2f1c0122819715a800551a2d1ada5b`，导入开发者工具用，不是 `.upxs`）。内含新构建的 `todosuper-server.exe`（5,776,700 bytes，SHA-256 `c73ab6490961aa5d410a6d2dae6447947e38d1e0816fc3cf17a1be9ff9956782`）。
+- `dist/TodoSuper-0.1.0.upxs`：官方 uTools 8.0.2 开发者工具构建的**旧版**离线包（2026-12-23 18:26；2,397,324 bytes，SHA-256 `efc1399987c2e2d5b212c4f95b1166e1e94c0409a2fb0a64604cf3aef6cee0ff`），已在本机「安装」并确认生成的 `plugins/unsafe-6ebfd44c86a632de00f04ce2717ac190.asar` 包含 todo-super 插件。步骤与上架输入见 `docs/utools-offline-upxs.md`、`docs/utools-upxs-plugin-manifest.json`，截图 `docs/utools-upxs-installed.png`。**最新源码请用 `dist/TodoSuper-utools-plugin-0.1.0.zip` 在官方开发者工具重新生成 UPXS（本轮未做，见上）。**
+- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、docs/MCP.md、skills/todosuper/SKILL.md 等；2026-12-24 14:47 重建，5,541,106 bytes，SHA-256 `f1f55f383c2bfc759d8929cc846120bae09bd08c18d1f397010d425e9a974ea7`）。解压目录 `dist/TodoSuper-0.1.0-win-x64-build-20261224-144740/`；内含最终 `todo-super.exe`（8,899,311 bytes，SHA-256 `71f67e54e21651950eb9aba65b6d1fe471fc3f12a4cf569c3edd03265d3d1f78`）、`todosuper-server.exe`（5,777,212 bytes）、`todosuper-mcp.exe`（5,730,981 bytes，SHA-256 `09c56b148a0291a2008e4812b501f36dea8329d22f05976407703ca2a4456467`）。
+- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`（2026-12-24 14:47 重建，5,543,215 bytes，SHA-256 `af954c53b24f3e057a2db92d4318f3adfa91f03dd7666a10143c6f2bdf4c5107`）。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
+- `dist/TodoSuper-utools-plugin-0.1.0.zip`：uTools 源码包（2026-12-24 14:47 重建，2,355,199 bytes，SHA-256 `dbfb3cc38a0950e299f1ab5156196a4ea8389aced6ddc37e9706d5da6207efe9`，导入官方开发者工具用，不是 `.upxs`）。内含最终构建的 `todosuper-server.exe`（5,777,212 bytes，SHA-256 `4990b29052615674aab29ed84a35be3df5593144e94671381a3a9f4a94a8274f`）。
 - 实际数值/哈希以当前 `dist/` 文件为准；重建会改变 zip 哈希，官方 `.upxs` 不是 `package.ps1` 重新生成的。
 
 ## 功能与实现位置
@@ -42,7 +42,25 @@ TodoSuper 的四个阶段目标（uTools 离线包、独立桌面 MCP+Skill、�
 - 发布步骤、校验文件生成、回滚/安全边界与限制详见 `docs/INSTALL.md`。尚未给 GitHub Release 上传任何资产。
 - `scripts/package.ps1` 生成绿色包/插件源码包/Setup.zip；`scripts/test-updater.ps1` 是更新器可重复的隔离测试。
 
-## 验证记录（本轮最终）
+## 2026-12-24 收尾修复
+
+- **提醒不再静默丢失**：`apps/desktop/src/main.rs` 保留现有 Windows 托盘气泡通知机制，但 `show_balloon` 现在返回布尔值；`deliver_due_reminders` 先调用通知，只有 `Shell_NotifyIconW(NIM_MODIFY)` 成功才 `mark_reminded`。失败（含托盘尚未注册、接口返回错误）保留未提醒状态并在下一轮重试；提醒失败时提供一个已打开的就绪页面，每轮失败只主动显示一次，避免每次轮询抢焦点。证据见 `docs/reminder-verification.txt`。真实受沙箱限制进程实测到 `tray added=false lasterr=5` 时 `due=1 accepted=0 failed=1 errors=0` 且数据库 `reminded=0 status=open`；正分支由隔离单测 `reminder_tests` 覆盖，未声称在本会话实际看到系统气泡。确实成功送达的正值系统分支尚未在真实 OS 会话观测，按用户排除项未做气泡目视确认。
+- **顶栏工具按钮**：`apps/ui/index.html` / `style.css` 将番茄钟、统计按钮改为带图标与文字的 `.btn.util-btn`，激活态样式改为 `.util-btn.active`，适配多缩放/最小窗口；`apps/ui/utility-buttons.test.js` 做无浏览器几何/样式契约测试，`docs/buttons-before-*.png` 与 `docs/buttons-after-*.png` 留存修改前后对照。
+- **MCP/Skill 文档**：`docs/MCP.md`、`skills/todosuper/SKILL.md` 明确数据目录解析优先级（`--data-dir`/`TODO_SUPER_DATA_DIR` → `%APPDATA%\TodoSuper` → `%LOCALAPPDATA%\TodoSuper` → 程序目录 `TodoSuperData` → 临时目录）、各端共享同一数据库的固定方法、`importance`/`urgency` 独立 0–4 及旧 `priority` 兼容规则、tools 速查/黑盒验证入口。`scripts/verify-mcp.py` 对最终打包的 `todosuper-mcp.exe` 做 stdio + HTTP 黑盒验收，报告落盘 `docs/mcp-verification.json`。
+- **打包/快捷方式加固**：`scripts/package.ps1` 不再删除已有可执行/运行数据的 payload 目录，而是发布到新的带时间戳干净目录；`scripts/build-installer.ps1` 仅复制白名单发行输入，不把 `TodoSuperData`、数据库、日志扫进安装包。新增 `packaging/update-shortcut.ps1` 只创建/重定向 TodoSuper 自己的桌面与开始菜单 `.lnk` 并回读验证目标和图标，不启动/结束进程；`scripts/test-shortcut.ps1` 覆盖旧快捷方式更新、他应用快捷方式不动、缺失可执行拒绝等。`scripts/test-updater.ps1` 优先选用不带运行数据的干净构建，避免复制到正在使用的 WebView2 文件而误报。
+- **本轮最终重建**：`scripts/package.ps1` 在 14:47 成功重建三个 release exe、绿色包、Setup zip、uTools 源码 zip，并更新本机桌面/开始菜单快捷方式指向最新绿色目录（非安装目录）。最终产物不含运行数据；清单见上。
+- **未在本轮完成**：官方 `.upxs` 未用新打包重新生成，仍是上轮 18:26 的官方旧版；上架提交、真实 GitHub Release 的在线下载替换重启也未做（均不属于本轮可在无用户账号/无官方 GUI 操作下安全完成的自动验证）。
+
+## 验证记录（2026-12-24 最终）
+
+- `cargo test --workspace --offline`（设置 `TMP/TEMP` 到仓库 `.tmp/cargo-tmp`，避免系统 Temp 写入被沙箱拒绝）：**31 passed / 0 failed** —— todo-core 单元 17、reminders_api 4、two_axes 5、desktop 3（含 `reminder_tests` 2 与图标 1）、MCP transport 2。此前一次尝试仅因默认系统 Temp 不可写而链接失败，改用可写临时目录后全通过。
+- `node --check apps/ui/app.js` 通过；`node --test apps/ui/layout.test.js apps/ui/utility-buttons.test.js apps/utools-plugin/tests/plugin.test.js`：**30 tests / 30 pass / 0 fail**。修正了两处时间相关的测试资产：布局契约改检查实际生效的 `.btn.util-btn.active`；uTools 重复任务集成测试改用固定未来到期日 `2099-01-01`（下一期 `2099-01-02`），不再绑定运行当天（原写成 2026-12-23 的断言在次日会误报；核心 `recur.rs` 的“逾期完成推进到未来”策略未改，已有单测覆盖）。
+- `python scripts/verify-mcp.py --exe dist/TodoSuper-0.1.0-win-x64-build-20261224-144740/todosuper-mcp.exe --report docs/mcp-verification.json`：**通过**，stdio 43 条断言、11 个工具全部真实调用；HTTP 14 条断言；报告记录的 exe SHA-256 为 `09c56b14…`，临时数据清理成功。
+- `powershell scripts/test-shortcut.ps1`：**12 条断言通过**，临时目录 removed；负例 stderr 是预期拒绝路径。
+- `powershell scripts/test-updater.ps1`：**26 条断言全过**（同版本跳过、正常升级保留 MCP/无关文件、缺校验/坏哈希/路径穿越拒绝、复制失败回滚旧版本并清理本次新增等）。
+- 打包后核对：新增绿色 zip 与 Setup zip 均包含最终 `todo-super.exe`、sidecar MCP、Skill、最新 `docs/MCP.md`；未包含 `TodoSuperData`、数据库或日志；绿色包解压目录 `...-build-20261224-144740` 为干净交付目录。旧 `dist/TodoSuper-0.1.0-win-x64/` 目录保留未删（可能属于用户运行中的数据），新产物不再写回它。
+
+## 验证记录（2026-12-23 历史）
 
 - `cargo test --workspace --offline`：**29 passed / 0 failed**（新增桌面 `embedded_icon_tests::every_embedded_icon_frame_loads`：内嵌 16/20/24/32/40/48/64/128/256 各帧及默认图标都能加载）。`cargo build --release` 与 `scripts/package.ps1` 打包成功。
 - `node --check apps/ui/app.js`：通过。

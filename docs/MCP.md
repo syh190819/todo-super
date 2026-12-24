@@ -1,6 +1,8 @@
 # TodoSuper 内置 MCP Server 与 Skill
 
-`todosuper-mcp` 是随桌面版发布的独立 Rust 可执行文件。它和 `todo-super.exe`、uTools 插件共享同一份本机 SQLite 数据（默认 `%APPDATA%\TodoSuper\todos.db`），让任意支持 [Model Context Protocol](https://modelcontextprotocol.io/) 的 AI 客户端读写你的待办，不需要安装 Python/Node，也不需要联网。
+`todosuper-mcp` 是随桌面版发布的独立 Rust 可执行文件。它和 `todo-super.exe`、uTools 插件共享同一份本机 SQLite 数据（首选 `%APPDATA%\TodoSuper\todos.db`），让任意支持 [Model Context Protocol](https://modelcontextprotocol.io/) 的 AI 客户端读写你的待办，不需要安装 Python/Node，也不需要联网。
+
+数据目录由 `crates/todo-core/src/paths.rs` 解析：`--data-dir` / `TODO_SUPER_DATA_DIR` 优先；否则按 `%APPDATA%\TodoSuper` → `%LOCALAPPDATA%\TodoSuper` → 程序同目录 `TodoSuperData` → 系统临时目录 `TodoSuperData` 的顺序选择第一个可写目录。桌面版、MCP 进程与 uTools 后端都用这套规则，正常情况下落在 `%APPDATA%\TodoSuper` 并看到同一份数据；在受限环境里某一端回退到其它候选时，请用 `--data-dir` 显式固定到同一目录。
 
 ## 1. 两种接入方式
 
@@ -24,7 +26,7 @@
 }
 ```
 
-- 不写 `args` 时，使用与桌面版相同的数据目录；需要隔离或指定其它数据库时加 `"args": ["--data-dir", "D:\\path\\to\\dir"]`，或设置环境变量 `TODO_SUPER_DATA_DIR`。
+- 不写 `args` 时，按上面的可写候选顺序解析，正常情况下与桌面版共用 `%APPDATA%\TodoSuper\todos.db`；需要隔离、固定跨端共享目录或指定其它数据库时加 `"args": ["--data-dir", "D:\\path\\to\\dir"]`，或设置环境变量 `TODO_SUPER_DATA_DIR`。
 - stdout 只输出 JSON-RPC 响应；stdin 关闭（客户端退出）时进程正常结束。
 - stdio 模式不监听端口、不需要 token。
 
@@ -98,6 +100,11 @@ cargo test --workspace --offline
 
 # 单独运行 MCP 进程集成测试
 cargo test -p todosuper-mcp --offline
+
+# 对发布包里的真实 todosuper-mcp.exe 做黑盒验收（仅临时数据目录，结束后自动清理）
+python scripts/verify-mcp.py --exe dist\<发布目录>\todosuper-mcp.exe --report docs/mcp-verification.json
 ```
 
 `apps/mcp/tests/transport.rs` 会启动真实的 `todosuper-mcp.exe`：第一项走 stdio 完整会话并检查落盘的 `todos.db`；第二项走 HTTP，验证无 token/错 token 401、initialize 协议协商、工具调用、通知 202、坏 JSON 400、未知工具 -32602、`/health`，以及 HTTP 创建的任务能被另一个 stdio 进程读到。
+
+`scripts/verify-mcp.py` 是面向发布产物的黑盒冒烟：stdio 下真实 `tools/call` 全部 11 个工具（含双轴 `importance=4, urgency=1` 的创建与只改 `urgency` 的更新、按备注搜索、`limit`、完成幂等、重开、删除、统计等），HTTP 下验证健康检查、Bearer 401、协议协商、通知 202、坏 JSON 400、未知工具 -32602、创建/搜索/完成。结果写入 `docs/mcp-verification.json`（含被测 exe 的 SHA-256、实际调用次数与断言列表），临时目录在 `finally` 中删除，不会碰用户数据库。
