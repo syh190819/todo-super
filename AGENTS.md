@@ -5,6 +5,7 @@
 ## 1. 项目定位与当前方向
 
 - TodoSuper 是免费的本地待办应用：Rust 核心 + 桌面壳，Windows 桌面端优先。桌面本体是 `todo-super.exe`；MCP Server 是独立的 `todosuper-mcp.exe` + `skills/todosuper/SKILL.md`，**不依赖 uTools、不依赖联网或付费服务**即可直接操作本地待办。
+- **本机现役用户数据（2026-12-24 17:47 迁移完成）**：固定为 `%APPDATA%\TodoSuper`（`todos.db` 及同目录 WAL/SHM、`backups\`、`ui\` 等）；旧 `dist` 下 `TodoSuperData` 已迁入并原样保留为只读历史归档，完整备份在仓库外 `..\todo-super-data-backups\migration-20261224-174034`。后续发包、升级、重装不得更改该主数据目录，不得把旧 `dist` 数据再当作现役数据源。
 - **自 2026-12-24 起，uTools 插件开发暂停；是否恢复由用户决定。** 除用户明确要求维护插件或生成发布物外，不主动改插件功能、不操作 uTools 官方开发者工具、不提交插件市场。`README.md` / `PROGRESS.md` 中 uTools 已完成能力的记录属于历史与现状资料，不代表当前继续推进该路线。
 - 当前投入顺序：Rust 桌面本体与内置 MCP/Skill 的稳定性、可用性、数据和分发质量优先。重要程度 `importance` 与紧急程度 `urgency` 是独立双轴（各 0–4），旧单轴 `priority` 只做兼容，不能把双轴重新合并成单优先级模型。
 
@@ -100,8 +101,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging\update-shortcu
    - `TodoSuper-<版本>-Setup.zip`：每用户安装器包（解压后 `Install.cmd`，默认装到 `%LOCALAPPDATA%\Programs\TodoSuper`），**不是**更新器资产。当前 5,631,945 bytes，SHA-256 `66595e477aefdab18b8a33648e22772a04e84994e213c09d5c77d4076e286e9d`。
    - `TodoSuper-utools-plugin-<版本>.zip`：uTools 插件**源码包**（含 headless 后端，供官方开发者工具导入），不是 `.upxs`。当前 2,356,379 bytes，SHA-256 `5839b5169889a19b974593443892a99f98e0f0640230101ce373ba3ef6159c75`。
    - `TodoSuper-0.1.0.upxs`：**旧官方构建，禁止当最新版分发**。它由 uTools 官方开发者工具在 2026-12-23 18:26 生成（2,397,324 字节），不包含之后的展示改造、提醒修复与本轮调整；`package.ps1` 不生成也不会刷新 `.upxs`。不得把它改名/伪装成最新包，不得把源码 zip 改后缀冒充官方包。只有在用户明确恢复 uTools 工作并授权官方 GUI/账号操作时，才按 `docs/utools-offline-upxs.md` 重新生成并更新记录。
-5. **旧构建目录只累积，不得擅自清**：`package.ps1` 永不删除已存在的普通 payload 目录或旧时间戳目录，因为其中可能有用户正在运行的 exe、`TodoSuperData`、数据库、日志或 WebView2 锁；它只新建带时间戳的干净目录。`dist\TodoSuper-0.1.0-win-x64\` 尤其可能属于用户正在使用的旧环境，`dist` 里已有多个历史目录（如 `-build-20261224-142432`、`-build-20261224-144740`）。删除/覆盖/移动任何旧目录前必须先向用户说明并取得明确确认；不得用通配删除或强杀进程解决锁定。`scripts\test-updater.ps1` 已优先选择不含 `TodoSuperData` 的干净最新构建，避免复制运行中文件。
+5. **旧构建目录只累积，不得擅自清**：`package.ps1` 永不删除已存在的普通 payload 目录或旧时间戳目录，因为其中可能有旧版 exe、历史 `TodoSuperData`/数据库、日志或 WebView2 锁；它只新建带时间戳的干净目录。`dist` 里已有多个历史目录（如 `-build-20261224-142432`、`-build-20261224-144740`）；其中两个旧 `TodoSuperData` 已于 2026-12-24 17:47 迁入 `%APPDATA%\TodoSuper` 并原样保留为只读历史归档（完整备份见 §1、§8），不再代表用户现役数据，也不得再被运行版或测试当作活动数据。删除/覆盖/移动任何旧目录前必须先向用户说明并取得明确确认；不得用通配删除或强杀进程解决锁定。`scripts\test-updater.ps1` 已优先选择不含 `TodoSuperData` 的干净最新构建，避免复制运行中文件。
 6. 发包后的产物核对至少包括：新 exe、sidecar、Skill、文档存在；新 zip 不含 `TodoSuperData`、`*.db`、日志/备份；绿色包/安装包的最终哈希与大小写入 `PROGRESS.md`。发布到 GitHub Release 时只把绿色 `win-x64.zip` 与匹配的 `SHA256SUMS.txt` 作为更新资产，步骤见 `docs/INSTALL.md`；仓库当前尚无线上 Release，不能把离线隔离更新测试说成“线上更新已验证”。
+7. **主数据目录冻结**：自 2026-12-24 17:47 起，本机现役用户库固定为 `%APPDATA%\TodoSuper`。后续发包、安装、更新、重装只更换运行文件，不得更改默认主数据目录或把现役读写重定向到 `dist`、安装目录、`versions` 或旧 `TodoSuperData`。两个旧 `dist\...\TodoSuperData` 已完整迁移并原样保留为只读历史副本（各 185 个文件；完整备份见 §1、§8），不得删除、覆盖或当回归夹具；如未来需要再次迁移或重建数据，必须先取得用户明确批准并完成带时间戳的完整备份。
 
 ## 5. MCP 验证与工具
 
@@ -127,7 +129,7 @@ python scripts\verify-mcp.py --exe "$payload\todosuper-mcp.exe" --report docs\mc
 
 ## 7. 通知 / 提醒已知边界
 
-- **2026-12-24 气泡实测未弹的根因（只读取证）**：用户最新版实际数据在 `dist\TodoSuper-0.1.0-win-x64-build-20261224-144740\TodoSuperData\`，任务“测试桌面通知” `due_time=15:07, remind_before=NULL, reminded=0, status=open`；`due_reminders` SQL 要求 `remind_before IS NOT NULL`，所以它从未进入提醒调度，日志也没有 `reminder:` 行。运行进程同时处于低完整性（IL=0x1000 LOW）且历史日志有 `tray added=false lasterr=5`，这是次要客观因素，不能再说用户正常桌面环境只是“受限会话导致没弹”。旧版 UI 新建弹窗把空提醒输入保存为 `null` 且仍显式发送，覆盖了后端“有日期+时间默认 0”的默认值，这是普通用户也会踩到的交互缺陷。
+- **2026-12-24 气泡实测未弹的根因（只读取证；当时数据位置为历史记录）**：用户最新版当时实际数据在 `dist\TodoSuper-0.1.0-win-x64-build-20261224-144740\TodoSuperData\`（该旧库已于 2026-12-24 17:47 迁入 `%APPDATA%\TodoSuper`，旧目录原样只读保留，见 §1、§8），任务“提醒我看通知”（旧标题“测试桌面通知”） `due_time=15:07, remind_before=NULL, reminded=0, status=open`；`due_reminders` SQL 要求 `remind_before IS NOT NULL`，所以它从未进入提醒调度，日志也没有 `reminder:` 行。运行进程同时处于低完整性（IL=0x1000 LOW）且历史日志有 `tray added=false lasterr=5`，这是次要客观因素，不能再说用户正常桌面环境只是“受限会话导致没弹”。旧版 UI 新建弹窗把空提醒输入保存为 `null` 且仍显式发送，覆盖了后端“有日期+时间默认 0”的默认值，这是普通用户也会踩到的交互缺陷。
 - **当前桌面提醒路径**：`apps/desktop/src/notify.rs` 用 WinRT `ToastNotificationManager::CreateToastNotifierWithId("TodoSuper.Desktop")` + `ToastText02` XML；`main()` 启动时调 `SetCurrentProcessExplicitAppUserModelID`。`packaging/shortcut-aumid.ps1` 用 `IPropertyStore` 写/读快捷方式 `PKEY_AppUserModel_ID`；`update-shortcut.ps1` 与 `install.ps1` 创建快捷方式后必须读写校验，`build-installer.ps1` 必须把 helper 打进安装包。没有带该 AUMID 的开始菜单快捷方式时，WinRT Toast 对未打包 Win32 应用会报 `TOAST_DISABLED_FOR_APP` 或 `TOAST_SHOW_FAILED_*`。
 - **2026-12-24 16:27 实测根因补充**：除 UI 空提醒保存为 null 外，快捷方式曾直接指向 `dist` 下的 Low 标签 exe，进程以 Low Integrity 运行（令牌 IL=0x1000），WinRT Toast 报 `0x80073D54`；另 `Setting` 查询偶发 `0x80070490` 不应阻断 `Show`。现 `notify.rs` 对低完整性直接返回稳定码 `TOAST_LOW_INTEGRITY`；`Setting=Enabled/Disabled*` 仍判失败，查询错误则继续调用 `Show` 由其决定。运行副本由 `deploy-runtime.ps1` 复制到 Medium 目录后启动；`Show` 被 Windows 接受且日志 `accepted` 才 ACK。
 - **2026-12-24 16:53 SmartScreen / MotW 边界**：用户反馈从快捷方式启动仍见 Windows 保护提示。只读核查当前 `%LOCALAPPDATA%\Programs\TodoSuper` 的 exe/dll 无 `Zone.Identifier`、Defender 无拦截图、SmartScreen 事件通道未启用，无法证明本次蓝窗的直接触发；本机新构建的 exe/dll 也无 MotW，外层面 zip 可被浏览器打上 MotW。现 `deploy-runtime.ps1` 固定原位安装并从 stage 与目标双清发布文件 MotW；`install.ps1`、`update.ps1` 同样清更新文件 MotW 且只动发布白名单，不动用户数据。仍为未签名 exe（`Get-AuthenticodeSignature` 为 `NotSigned`）；清理 MotW 不等于获得数字签名/信誉，用户需复测实际是否还弹。不自建“免费根证书”欺骗系统；自签名证书仅本机可被指定信任，但他人首次安装仍会警告，不解决对外分发。不要承诺 100% 消除 SmartScreen。
@@ -137,7 +139,7 @@ python scripts\verify-mcp.py --exe "$payload\todosuper-mcp.exe" --report docs\mc
 
 ## 8. 数据与安全
 
-- 用户真实数据优先位于 `%APPDATA%\TodoSuper`（`todos.db`、`backups/`、`ui/` 等）；不可写时可回退到 `%LOCALAPPDATA%\TodoSuper`、程序同目录 `TodoSuperData`、临时目录 `TodoSuperData`。`--data-dir` / `TODO_SUPER_DATA_DIR` 优先于环境默认。**严禁删除、覆盖、迁移、重建或写入用户真实数据库/备份/安装目录来跑测试**；不要强杀用户正在用的 TodoSuper 进程或覆盖锁定中的 exe/WebView2 数据。安装/更新/卸载默认保留数据，`-PurgeData` 之类破坏性操作不是开发测试手段。
+- **本机现役数据位置与冻结口径（2026-12-24 17:47 迁移完成）**：用户真实数据固定为 `%APPDATA%\TodoSuper`（`todos.db` 及同目录 WAL/SHM、`backups\`、`ui\`、`desktop.json`/日志等），迁移后由最新安装版正常启动确认 API 返回 5 个任务。旧 `dist\TodoSuper-0.1.0-win-x64\TodoSuperData`（空库）与 `dist\TodoSuper-0.1.0-win-x64-build-20261224-144740\TodoSuperData`（1 个任务）均已迁入、原样保留不改；迁移前完整备份固定在仓库外 `D:\Documents\deepseek-harness\default-workspace\todo-super-data-backups\migration-20261224-174034`，旧目录与备份均为只读归档，不是现役数据源。后续发包不得更换主数据目录（§4 第 7 条）。`--data-dir` / `TODO_SUPER_DATA_DIR` 及解析器的回退分支只服务测试、隔离或通用运行时容错，不是把真实数据切到 `dist`、安装目录或临时目录的授权。**严禁删除、覆盖、迁移、重建或写入用户真实数据库/备份/安装目录来跑测试**；不要强杀用户正在用的 TodoSuper 进程或覆盖锁定中的 exe/WebView2 数据。安装/更新/卸载默认保留数据，`-PurgeData` 之类破坏性操作不是开发测试手段。
 - 所有自动化测试只用隔离临时目录/临时数据库，并在 `finally` 清理自己创建的临时路径；清理前核对绝对路径只属于测试夹具，不对 `dist`、`%APPDATA%`、`%LOCALAPPDATA%` 或整个工作区做通配递归删除。测试创建的任务不写入真实库；`scripts/verify-mcp.py` 已按此实现。
 - 发行物只收白名单：不得把 `TodoSuperData`、`*.db`、`*.db-wal`、`*.db-shm`、日志、备份、cookie/WebView2 缓存、本地工具链或测试夹具打进 zip/安装器/提交。`scripts\package.ps1` 新目录机制与 `scripts\build-installer.ps1` 白名单不可绕过。`dist/`、`target/`、`.tmp/`、`.cache/`、`.smoke-data/`、`.tools/`、`.cargo/` 等本地产物/配置已被 `.gitignore` 忽略，不要强制 `git add -f`。
 - 凭据与密钥不入仓、不入文档、不进截图/聊天：GitHub token 存本机 credential store，只通过本机 helper；MCP HTTP token 只用于本机临时验证，不复用/泄露真实 token，不写进 `docs/mcp-verification.json` 或日志。项目不引入付费依赖；任何账号登录/发布/上架/付费操作交用户本人，不能绕过。
