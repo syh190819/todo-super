@@ -113,3 +113,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
 - `f68983f` feat: add Windows installer, verified auto-update, and startup support —— 本轮安装器/自动更新/自启、文档与进度更新，已推送到 origin/main（随后仅追加本条最终哈希记录）。远端 https://github.com/syh190819/todo-super 。`dist/` 与 `.tmp/` 被忽略，不推送安装包到 git。
 - `98c900e` fix(desktop): embed app icons for taskbar and tray —— 修复任务栏/托盘图标、单实例互斥名兼容、重建最终绿色包/安装包并记录验证；后续仅追加本条文档记录。
 - `2df337d` feat(ui): separate task categories from display layouts —— 分类与展示分离、设置默认展示/记忆开关、四象限/看板拖拽、日历无日期区、真实浏览器 E2E 与文档更新；已推送到 origin/main。
+- `30b7dfa` fix: harden reminders and release packaging —— 2026-12-24 最终修复与证据：提醒仅成功送达才 ACK、失败重试；顶栏工具按钮、MCP 文档、打包/快捷方式加固、全量测试与本报告，已推送到 origin/main（后续仅追加本条基线记录）。
