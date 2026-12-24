@@ -1,16 +1,16 @@
 # TodoSuper 开发进度 / 交接记录
 
-更新时间：2026-12-24 16:40（北京时间）。本文件以当前代码、构建产物与测试结果为准；较早的轮次记录保留在下方，最新状态以本段和「2026-12-24 16:27 通知失败根因修复与运行副本部署」为准。
+更新时间：2026-12-24 17:17（北京时间）。本文件以当前代码、构建产物与测试结果为准；较早的轮次记录保留在下方，最新状态以本段和「2026-12-24 17:13 固定目录部署与 Mark of the Web 清理」为准。
 
 ## 结论先行
 
-TodoSuper 是免费的 Rust 桌面待办应用（内置 MCP + Skill）；uTools 插件路线自 2026-12-24 起暂停。本轮针对用户实测“设了提醒没弹”完成三层修复：① 新建任务默认开启到期提醒（空提醒不再覆盖后端默认值）；② 用 WinRT Toast + AUMID 替代旧托盘气泡，设置页可发测试通知，失败保留未提醒并有限退避重试；③ 定位到工作区 NTFS Low 完整性标签导致直接运行 `dist` exe 被 Windows 拒绝 Toast（0x80073D54），因此打包后把运行副本部署到普通 `%LOCALAPPDATA%\Programs\TodoSuper\versions\<build>\`，快捷方式指向该副本并写/读 AUMID。最新产物为 16:27 构建（绿色包/安装包/插件源码包已重建），自动化与隔离真实进程验证均通过；真实横幅是否肉眼可见需用户从快捷方式启动后复测。**`dist/TodoSuper-0.1.0.upxs` 仍是 2026-12-23 18:26 官方开发者工具生成的旧版，不含展示改造、通知修复和本轮运行副本策略；本轮未重新操作 uTools 官方 GUI。** 真实 GitHub Release 尚不存在，线上自动更新整链路未发生；更新器的校验、替换、拒绝与回滚已用真实打包文件构造的 9.9.9 测试版本完成隔离端到端验证。
+TodoSuper 是免费的 Rust 桌面待办应用（内置 MCP + Skill）；uTools 插件路线自 2026-12-24 起暂停。提醒修复（默认到期提醒、WinRT Toast + AUMID、失败保留并有限重试）已在此前轮次交付；本轮处理用户后续反馈“从快捷方式启动仍弹 Windows 保护提示”。只读核查无法证明该次蓝窗的直接触发（Defender 无拦截记录、SmartScreen 通道未启用），但分发链路有三处实改：① 运行位置从 `versions\<build>` 改为固定 `%LOCALAPPDATA%\Programs\TodoSuper`，原位白名单部署并保留旧数据/旧 versions；② 部署器、安装器、自动更新器清除所写发布文件的 `Zone.Identifier` 并读回确认；③ 部署替换运行中程序前只发 `WM_APP+2` 请求正常退出，无法确认就失败不覆盖、不强杀。当前仍为 `NotSigned` 未签名 exe；清 MotW 不等于获得受信任代码签名，不能承诺 SmartScreen 永不提示，也不以“免费根证书”或关闭系统防护冒充解决。**`dist/TodoSuper-0.1.0.upxs` 仍是 2026-12-23 18:26 官方开发者工具生成的旧版，本轮未重新操作 uTools 官方 GUI。** GitHub Release 仍不存在，线上自动更新未实测。
 
 ## 交付物（dist/ 不入 git，可重建）
 
 - `dist/TodoSuper-0.1.0.upxs`：官方 uTools 8.0.2 开发者工具构建的**旧版**离线包（2026-12-23 18:26；2,397,324 bytes，SHA-256 `efc1399987c2e2d5b212c4f95b1166e1e94c0409a2fb0a64604cf3aef6cee0ff`），已在本机「安装」并确认生成的 `plugins/unsafe-6ebfd44c86a632de00f04ce2717ac190.asar` 包含 todo-super 插件。步骤与上架输入见 `docs/utools-offline-upxs.md`、`docs/utools-upxs-plugin-manifest.json`，截图 `docs/utools-upxs-installed.png`。**最新源码请用 `dist/TodoSuper-utools-plugin-0.1.0.zip` 在官方开发者工具重新生成 UPXS（本轮未做，见上）。**
-- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、docs/MCP.md、skills/todosuper/SKILL.md 等；2026-12-24 16:27 重建，5,627,525 bytes，SHA-256 `a7eb39491a3db5b01da98c9b71bf365acc3f30013b7ee5d1867e18a24f89c033`）。解压目录 `dist/TodoSuper-0.1.0-win-x64-build-20261224-162759/`；内含最终 `todo-super.exe`（9,341,769 bytes，SHA-256 `ae549839336a0ba5fed6bf3f9e5ff90e31301acbc99f39d71aeca22ce31df83b`）、`todosuper-mcp.exe`（5,730,981 bytes，SHA-256 `09c56b148a0291a2008e4812b501f36dea8329d22f05976407703ca2a4456467`）。桌面/开始菜单快捷方式实际指向 `%LOCALAPPDATA%\Programs\TodoSuper\versions\TodoSuper-0.1.0-win-x64-build-20261224-162759\todo-super.exe`（与 payload exe 同 SHA-256），不是 `dist`。
-- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`（2026-12-24 16:27 重建，5,631,190 bytes，SHA-256 `e459cdf32275e41a98ce17a6d8a78775c8ca4a1b7f42f53805a256923cb90163`），含 AUMID 快捷方式 helper。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
+- `dist/TodoSuper-0.1.0-win-x64.zip`：免安装绿色包（桌面 shell、todosuper-mcp.exe、update.ps1、version.txt、README.txt、docs/MCP.md、skills/todosuper/SKILL.md 等；2026-12-24 17:13 最终重建，5,627,903 bytes，SHA-256 `f18d430c78c96c13a0cf2cde6dcc50c4706386114dd2ff2377161923534dfaee`）。最终 payload 归档 `dist/TodoSuper-0.1.0-win-x64-build-20261224-171331/`；内含最终 `todo-super.exe`（9,341,776 bytes，SHA-256 `9beac4ceb2ccafdcd4d3e1f2008fbc1dc7853be2dbd0748038e2fa14320816d`）、`todosuper-mcp.exe`（5,730,981 bytes，SHA-256 `09c56b148a0291a2008e4812b501f36dea8329d22f05976407703ca2a4456467`）。桌面/开始菜单快捷方式实际指向固定 `%LOCALAPPDATA%\Programs\TodoSuper\todo-super.exe`（与 payload exe 同 SHA-256），不是 `dist` 或 `versions`。
+- `dist/TodoSuper-0.1.0-Setup.zip`：每用户安装器 zip，解压双击 `Install.cmd`（2026-12-24 17:13 最终重建，5,631,945 bytes，SHA-256 `66595e477aefdab18b8a33648e22772a04e84994e213c09d5c77d4076e286e9d`），含 AUMID 快捷方式 helper。可选 `-StartWithWindows`、`-InstallDir`、`-NoLaunch`、`-NoShortcuts` 等；不需要管理员/网络。详见 `docs/INSTALL.md`。
 - `dist/TodoSuper-utools-plugin-0.1.0.zip`：uTools 源码包（2026-12-24 16:27 重建，2,356,379 bytes，SHA-256 `5839b5169889a19b974593443892a99f98e0f0640230101ce373ba3ef6159c75`，导入官方开发者工具用，不是 `.upxs`）。
 - 实际数值/哈希以当前 `dist/` 文件为准；重建会改变 zip 哈希，官方 `.upxs` 不是 `package.ps1` 重新生成的。
 
@@ -35,12 +35,23 @@ TodoSuper 是免费的 Rust 桌面待办应用（内置 MCP + Skill）；uTools 
 
 ### 安装器、自动更新、开机自启（Phase 5）
 
-- `packaging/install.ps1`：复制 payload 到 `%LOCALAPPDATA%\Programs\TodoSuper`（或 `-InstallDir`），创建桌面/开始菜单 `.lnk`、HKCU `Uninstall\TodoSuper`、可选 HKCU Run `--hidden`，可选启动。所有脚本为 ASCII，兼容无 BOM 的 Windows PowerShell 5.1。
+- `packaging/install.ps1`：只复制发布白名单到 `%LOCALAPPDATA%\Programs\TodoSuper`（或 `-InstallDir`），对每个已安装发布文件清 `Zone.Identifier` 并读回；创建桌面/开始菜单 `.lnk`、HKCU `Uninstall\TodoSuper`、可选 HKCU Run `--hidden`，可选启动。所有脚本为 ASCII，兼容无 BOM 的 Windows PowerShell 5.1。
 - `packaging/uninstall.ps1`：只结束安装目录内进程，清理快捷方式、Run、卸载项、安装目录；仅 `-PurgeData` 删除 `%APPDATA%\TodoSuper`，默认保留待办。
-- `packaging/update.ps1`：`-Mode check` 比较 GitHub latest tag 与安装目录 `version.txt`；要求新版本同时有 `TodoSuper-*-win-x64.zip` 和校验资产才 `can_apply`。`-Mode apply` 必须先取得匹配的 SHA-256，拒绝越界 zip 条目，校验包内容，等待/结束 WaitPid，备份后逐文件覆盖；失败只回滚本次触碰的文件并删除新增文件。输出单行 JSON 给桌面 API。
+- `packaging/update.ps1`：`-Mode check` 比较 GitHub latest tag 与安装目录 `version.txt`；要求新版本同时有 `TodoSuper-*-win-x64.zip` 和校验资产才 `can_apply`。`-Mode apply` 必须先取得匹配的 SHA-256，拒绝越界 zip 条目，校验包内容，等待/结束 WaitPid，备份后逐文件覆盖；每个写入文件清 `Zone.Identifier` 并读回；失败只回滚本次触碰的文件并删除新增文件。输出单行 JSON 给桌面 API。
 - `crates/todo-core/src/update.rs`、`api.rs`、`apps/ui/app.js`：`GET /api/update/check`、`POST /api/update/apply` 与设置页卡片。应用拿到 `{ok:true, started:true}` 只表示更新器进程已启动；界面不实时展示下载/替换进度，真正的升级结果由脚本退出码与 stdout JSON 表示，重启后可在设置页重新查看当前版本。当前仓库 GitHub API 返回 404，检查结果为 `{ok:false,error:"No published GitHub Release was found (404)..."}`，界面友好显示，不影响使用。
 - 发布步骤、校验文件生成、回滚/安全边界与限制详见 `docs/INSTALL.md`。尚未给 GitHub Release 上传任何资产。
-- `scripts/package.ps1` 生成绿色包/插件源码包/Setup.zip；`scripts/test-updater.ps1` 是更新器可重复的隔离测试。
+- `scripts/package.ps1` 生成绿色包/插件源码包/Setup.zip，随后原位部署固定安装目录并更新/读回快捷方式；`scripts/test-updater.ps1` 是更新器可重复的隔离测试，`scripts/test-deploy.ps1` 覆盖固定目录部署、MOTW 清理与隔离真实进程优雅退出换包。
+
+## 2026-12-24 17:13 固定目录部署与 Mark of the Web 清理
+
+- **用户反馈与取证边界**：用户表示从快捷方式启动仍弹 Windows 保护提示。只读复核固定目录的 exe/dll 无 `Zone.Identifier`、Defender 操作事件无对应拦截、SmartScreen 事件通道未启用；本轮未抓到弹窗直接触发，不把推断写成已证实根因。可核实的是发布 exe 的 Authenticode 状态 `NotSigned`，并且旧策略让快捷方式指向 `versions\<build>`；本机工作区为 Low 标签，外部下载的 zip 可带 MotW。
+- **固定原位部署**：`packaging/deploy-runtime.ps1` 由版本子目录策略改为部署到固定 `%LOCALAPPDATA%\Programs\TodoSuper`。只复制发布白名单，源 payload 不被改；stage 与目标均 `Unblock-File` 并读回无 `Zone.Identifier`；仅备份/失败恢复本次触碰文件，保留 `TodoSuperData`、旧 versions、旧 docs、无关文件及这些文件的数据流；部署后 exe SHA-256 与发布 payload 一致。`scripts/package.ps1` 校验返回路径是固定根并重写/读回桌面、开始菜单的 target/workdir/icon/`TodoSuper.Desktop` AUMID。
+- **运行中换包不静默强杀**：`apps/desktop/src/main.rs` 在托盘窗口处理 `WM_APP+2`，复用 `UserEvent::Quit` 清理路径。部署器只对安装目录内桌面进程的 `TodoSuperTrayWnd` 发消息并等退出；找不到窗口、窗口 PID 不属于目标进程、超时等均报错，不覆盖文件。旧版没有该信号时会安全失败，提示先从托盘退出再重试；这是版本升级的一次性边界。修复了 PowerShell 调用 FindWindowW 时 `$null` 被编组为空字符串导致永远找不到窗口的问题，改用 C# helper `FindTrayWindow(string lpClassName)` 传真正的 null。
+- **安装器与更新器清理 MotW**：`packaging/install.ps1` 只复制发行白名单并逐文件 Unblock + 读回；`packaging/update.ps1` 对每个写入的发布文件做同样操作，复用原回滚。`packaging/desktop-readme.txt`、`README.md`、`docs/INSTALL.md`、`AGENTS.md` 同步固定目录、安全提示边界与正确定位；没有关闭系统安全功能、没有制造/安装假根证书。
+- **测试与最终产物**：见下方自动化实测与 `docs/install-deploy-verification.txt`。最终 17:13 打包后的 `todo-super.exe` 9,341,776 bytes SHA-256 `9beac4ce…816d`，固定安装副本同哈希；绿色 zip 5,627,903 bytes `f18d430c…faee`，Setup zip 5,631,945 bytes `66595e47…e9d`。最终固定目录 exe/dll/MCP/update.ps1/README.txt 的 streams 仅有 `:$DATA`；两个快捷方式读回目标均为固定根、AUMID 为 `TodoSuper.Desktop`。此前 16:27/16:53 的 `versions` 部署记录保留为历史，不再代表现役安装位置，旧目录未删除。
+- **自动化实测（最终包重跑）**：`cargo test --workspace --offline` 37 passed/0 failed；`node --check apps/ui/app.js` 退出0；Node 四文件 33 pass/0 failed；`test-updater.ps1` 31 断言通过（新增更新后 5 文件无 Zone.Identifier）；`test-shortcut.ps1` 15 断言通过（负例预期 stderr）；`test-deploy.ps1` 含 live 进程 36 断言全部通过；`verify-mcp.py` 对最终 payload 的 sidecar 完成 11 工具、stdio 43 + HTTP 14 = 57 断言通过、temp cleaned=true。测试夹具自清，未改真实待办库。
+- **提交记录**：本轮代码、测试、验收证据、`AGENTS.md` 与使用文档提交为 `ae6f46b`（`fix: deploy from fixed install dir and clear Mark of the Web`）；本进度条目由紧随其后的文档交接提交记录。
+- **未验证边界**：没有通过真实 GUI 启动并肉眼确认用户蓝窗是否消失；SmartScreen 是系统信誉/签名机制，清理本机 MotW 无法承诺对未知发布者提示 100% 消除。对陌生机器完全无提示需要受信任 Authenticode 签名与信誉积累，不是免费开源或假证书能替代的。未发布 GitHub Release；`.upxs` 仍旧；未清理任何历史 dist/versions 或用户数据。
 
 ## 2026-12-24 16:27 通知失败根因修复与运行副本部署
 
